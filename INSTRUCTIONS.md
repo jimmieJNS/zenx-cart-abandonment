@@ -1,0 +1,56 @@
+# zenX Cart Abandonment — Instructions
+
+## Where
+Admin > **Customers > zenX Cart Abandonment** (three tabs).
+Settings: **Configuration > zenX Cart Abandonment** plus the
+Automatic Reminders tab. Report: **Reports > Recovered Sales Results**.
+
+## Abandoned Carts tab (manual)
+1. Set "Show for last N days" and click Go.
+2. Rows are color-coded: uncontacted, contacted (pink), matched order
+   (green). "Safe" carts are pre-checked per settings; opted-out
+   customers cannot be checked and are always skipped.
+3. Edit subject/PS if wanted, then **Send Email** to checked customers.
+   They are marked contacted and the send is recorded in Send history.
+4. **Set Contacted** marks without emailing; **Delete** removes the
+   customer's saved cart.
+
+## Automatic Reminders tab
+Automatic sending starts **OFF**. Nothing emails customers until you
+dry-run, review the recipient list, and approve.
+1. **Settings** — sequence delays, maximum reminders, ignore carts older
+   than, maximum per run, send time + timezone, sender/reply-to, store
+   address, optional existing coupon, templates 1–3, and send-history
+   auto-delete days (default 14, 0 = off).
+2. **Test email** to yourself first.
+3. **Dry run** — exactly who would be emailed; nobody is emailed.
+4. **Approve & enable** — reminders send once a day at/after send time
+   via hourly cron. **Pause** stops anytime. Changing a sending setting
+   turns it off until a new dry run is approved — on purpose.
+5. **Opt-outs** — unsubscribe link in every email; add STOP replies here.
+   Opt-outs also block manual sends.
+6. **Send history** — automatic, manual, test and failed sends; rows
+   older than the retention setting auto-delete on admin load + cron.
+
+## Results tab
+Customers contacted in the date range who then ordered, with order
+date/status/amount and recovery percentage.
+
+## Upgrading from v1.0.1 or earlier (plugin renamed in v1.0.2)
+
+v1.0.2 ships under the new plugin folder `ZenxCartAbandonment`.
+Upload `zc_plugins/ZenxCartAbandonment/v1.0.2/`, then install it in
+Admin > Modules > Plugin Manager — do not uninstall the old version
+first. The installer migrates the old registration and admin pages
+automatically; settings, history, opt-outs and approval state are
+unchanged. After the new version shows as installed and enabled,
+delete the old plugin folder from `zc_plugins/` and update the cron
+path to the new folder/version.
+
+## Migration
+Replaces Recover Cart Sales and zenX Abandoned Cart. Do not uninstall
+either first (that deletes settings) — install this plugin and it
+migrates settings/history/opt-outs and removes the old menus and
+plugin registrations. Then delete the old plugin folders, classic
+Recover Cart Sales webroot files, and point cron at
+`cron/zenx_cart_abandonment_cron.php --auto` hourly.
