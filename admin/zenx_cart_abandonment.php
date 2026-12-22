@@ -285,14 +285,24 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
 {
     $tdate = isset($_GET['tdate']) ? max(0, (int)$_GET['tdate']) : (int)rcs_cfg('RCS_BASE_DAYS', '30');
     ?>
-    <form method="get" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT); ?>" style="margin:10px 0">
+    <div class="zca-toolbar">
+    <form method="get" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT); ?>" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
       <input type="hidden" name="cmd" value="zenx_cart_abandonment">
       <input type="hidden" name="tab" value="carts">
-      <?php echo DAYS_FIELD_PREFIX; ?>
-      <input type="number" name="tdate" value="<?php echo $tdate; ?>" size="4" style="width:80px;text-align:right">
-      <?php echo DAYS_FIELD_POSTFIX; ?>
+      <div><label><?php echo DAYS_FIELD_PREFIX; ?></label>
+      <input class="form-control" type="number" name="tdate" value="<?php echo $tdate; ?>" size="4" style="width:90px;text-align:right"></div>
+      <div><?php echo DAYS_FIELD_POSTFIX; ?></div>
       <button type="submit" class="btn btn-default"><?php echo DAYS_FIELD_BUTTON; ?></button>
     </form>
+    <div class="zca-grow"><label for="zcaCartSearch">Search carts</label>
+    <input type="search" id="zcaCartSearch" class="form-control" placeholder="Customer, email, phone or product"></div>
+    </div>
+    <div class="zca-chips">
+      <span class="zca-chip">Uncontacted — safe carts pre-checked</span>
+      <span class="zca-chip zca-c-contacted">Contacted</span>
+      <span class="zca-chip zca-c-matched">Matched order</span>
+      <span class="zca-chip">Opted out — cannot be checked</span>
+    </div>
     <?php
     if ($manualReport !== null) {
         echo '<div class="card"><h3>' . HEADING_EMAIL_SENT . '</h3>';
@@ -420,7 +430,7 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
         }
         $shown++;
         ?>
-        <tr class="zenx-rcs-customer <?php echo $statusClass; ?>">
+        <tr class="zenx-rcs-customer <?php echo $statusClass; ?>" data-zca-group="<?php echo $cid; ?>" data-zca-search="<?php echo $e(strtolower($name . ' ' . $emailAddr . ' ' . (string)$f['customers_telephone'])); ?>">
           <td align="center" width="1%"><input type="checkbox" name="custid[]" value="<?php echo $cid; ?>"
             <?php echo (rcs_cfg('RCS_AUTO_CHECK', 'true') === 'true' && $checked) ? 'checked' : ''; ?>
             <?php echo $optedOut ? 'disabled title="Opted out"' : ''; ?>></td>
@@ -464,7 +474,7 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
                 }
             }
             ?>
-            <tr class="dataTableRow zenx-rcs-product">
+            <tr class="dataTableRow zenx-rcs-product" data-zca-group="<?php echo $cid; ?>" data-zca-search="<?php echo $e(strtolower((string)$prod->fields['products_model'] . ' ' . (string)$prod->fields['products_name'])); ?>">
               <td colspan="2" width="10%"><?php echo $n; ?></td>
               <td width="15%"><?php echo $e($prod->fields['products_model']); ?></td>
               <td colspan="2" width="55%"><a href="<?php echo zen_href_link($GLOBALS['zc_products']->get_admin_handler($prod->fields['products_type']),
@@ -480,8 +490,8 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
         }
         $grandTotal += $cartTotal;
         ?>
-        <tr><td align="right" colspan="8"><b><?php echo TABLE_CART_TOTAL; ?></b> <?php echo $currencies->format($cartTotal); ?></td></tr>
-        <tr><td colspan="8" align="right">
+        <tr data-zca-group="<?php echo $cid; ?>"><td align="right" colspan="8"><b><?php echo TABLE_CART_TOTAL; ?></b> <?php echo $currencies->format($cartTotal); ?></td></tr>
+        <tr data-zca-group="<?php echo $cid; ?>"><td colspan="8" align="right">
           <button type="submit" class="btn btn-xs btn-default" form="rcs-contacted-<?php echo $cid; ?>"><?php echo TEXT_SET_CONTACTED; ?></button>
           <button type="submit" class="btn btn-xs btn-danger" form="rcs-delete-<?php echo $cid; ?>"
             onclick="return confirm('Delete this cart?');"><?php echo IMAGE_DELETE; ?></button>
@@ -496,21 +506,26 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
       </tbody></table>
 
     <div class="card">
-      <p><b><?php echo PSMSG; ?></b></p>
-      <label><?php echo TEXT_FROM; ?></label>
-      <input class="form-control" type="text" disabled value="<?php echo $e(STORE_OWNER . ' <' . STORE_OWNER_EMAIL_ADDRESS . '>'); ?>">
-      <label><?php echo TEXT_SUBJECT; ?></label>
-      <input class="form-control" type="text" name="subject" value="<?php echo $e($_POST['subject'] ?? EMAIL_TEXT_SUBJECT); ?>">
-      <label><?php echo defined('TEXT_MESSAGE_HTML') ? TEXT_MESSAGE_HTML : 'HTML Message:'; ?></label>
+      <h3><?php echo PSMSG; ?></h3>
+      <div class="zca-rows">
+      <div class="zca-row"><div><label><?php echo TEXT_FROM; ?></label></div>
+      <div><input class="form-control" type="text" disabled value="<?php echo $e(STORE_OWNER . ' <' . STORE_OWNER_EMAIL_ADDRESS . '>'); ?>"></div></div>
+      <div class="zca-row"><div><label><?php echo TEXT_SUBJECT; ?></label></div>
+      <div><input class="form-control" type="text" name="subject" value="<?php echo $e($_POST['subject'] ?? EMAIL_TEXT_SUBJECT); ?>"></div></div>
+      <div class="zca-row"><div><label><?php echo defined('TEXT_MESSAGE_HTML') ? TEXT_MESSAGE_HTML : 'HTML Message:'; ?></label></div>
+      <div>
       <?php if (!defined('EMAIL_USE_HTML') || EMAIL_USE_HTML !== 'true') {
           echo '<p class="hint">' . (defined('TEXT_WARNING_HTML_DISABLED') ? TEXT_WARNING_HTML_DISABLED : '') . '</p>';
       } ?>
-      <textarea class="form-control" name="message_html" rows="8"><?php echo $e($_POST['message_html'] ?? ''); ?></textarea>
-      <label><?php echo defined('TEXT_MESSAGE') ? TEXT_MESSAGE : 'Text Message:'; ?></label>
-      <textarea class="form-control" name="message" rows="8"><?php echo $e($_POST['message'] ?? ''); ?></textarea>
-      <p class="hint">Checked customers only. Opted-out customers are skipped automatically.
-      Manual sends are marked contacted and recorded in Automatic Reminders &gt; Send history.</p>
+      <textarea class="form-control" name="message_html" rows="8"><?php echo $e($_POST['message_html'] ?? ''); ?></textarea></div></div>
+      <div class="zca-row"><div><label><?php echo defined('TEXT_MESSAGE') ? TEXT_MESSAGE : 'Text Message:'; ?></label></div>
+      <div><textarea class="form-control" name="message" rows="8"><?php echo $e($_POST['message'] ?? ''); ?></textarea></div></div>
+      </div>
+      <div class="zca-savebar">
       <button type="submit" class="btn btn-primary"><?php echo IMAGE_SEND_EMAIL; ?></button>
+      <span class="hint">Checked customers only. Opted-out customers are skipped automatically.
+      Manual sends are marked contacted and recorded in Automatic Reminders &gt; Send history.</span>
+      </div>
     </div>
     </form>
     <?php
@@ -527,21 +542,23 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
     }
 }
 
-/** Results tab: original Recovered Sales Results report. */
+/** Results tab: original recovered-sales report. */
 function rcs_render_results($db, $currencies, $e): void
 {
     $tdate = isset($_GET['tdate']) ? max(0, (int)$_GET['tdate'])
         : (int)(rcs_cfg('RCS_REPORT_DAYS') !== '' ? rcs_cfg('RCS_REPORT_DAYS') : rcs_cfg('RCS_BASE_DAYS', '30'));
     $ndate = date('Ymd', strtotime('-' . $tdate . ' days'));
     ?>
-    <form method="get" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT); ?>" style="margin:10px 0">
+    <div class="zca-toolbar">
+    <form method="get" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT); ?>" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
       <input type="hidden" name="cmd" value="zenx_cart_abandonment">
       <input type="hidden" name="tab" value="results">
-      <?php echo DAYS_FIELD_PREFIX; ?>
-      <input type="number" name="tdate" value="<?php echo $tdate; ?>" size="4" style="width:80px;text-align:right">
-      <?php echo DAYS_FIELD_POSTFIX; ?>
+      <div><label><?php echo DAYS_FIELD_PREFIX; ?></label>
+      <input class="form-control" type="number" name="tdate" value="<?php echo $tdate; ?>" size="4" style="width:90px;text-align:right"></div>
+      <div><?php echo DAYS_FIELD_POSTFIX; ?></div>
       <button type="submit" class="btn btn-default"><?php echo DAYS_FIELD_BUTTON; ?></button>
     </form>
+    </div>
     <?php
     $scart = $db->Execute("SELECT s.scartid, s.customers_id, s.dateadded, s.datemodified,
             c.customers_firstname, c.customers_lastname, c.customers_email_address
@@ -569,8 +586,11 @@ function rcs_render_results($db, $currencies, $e): void
         $scart->MoveNext();
     }
     ?>
-    <p><b><?php echo TOTAL_RECORDS; ?></b> <?php echo $examined; ?><br>
-    <b><?php echo TOTAL_SALES; ?></b> <?php echo count($recovered) . TOTAL_SALES_EXPLANATION; ?></p>
+    <div class="grid">
+      <div class="card"><div class="zca-stat"><?php echo $examined; ?></div><b><?php echo TOTAL_RECORDS; ?></b></div>
+      <div class="card"><div class="zca-stat"><?php echo count($recovered); ?></div><b><?php echo TOTAL_SALES; ?></b><?php echo TOTAL_SALES_EXPLANATION; ?></div>
+      <div class="card"><div class="zca-stat"><?php echo $examined ? zen_round((count($recovered) / $examined) * 100, 2) : 0; ?>%</div><b><?php echo TOTAL_RECOVERED; ?></b> <?php echo $currencies->format(zen_round($totalRecovered, 2)); ?></div>
+    </div>
     <table class="table table-striped"><thead><tr>
       <th><?php echo TABLE_HEADING_SCART_ID; ?></th>
       <th><?php echo TABLE_HEADING_SCART_ADD_DATE; ?></th>
@@ -650,13 +670,70 @@ body.zenx-admin-skin.zenx-dark tr.zenx-rcs-contacted>td{background:#4a2430!impor
 body.zenx-admin-skin.zenx-dark tr.zenx-rcs-matched>td{background:#24402a!important;border-top-color:#7bc47f!important}
 body.zenx-admin-skin.zenx-dark tr.zenx-rcs-customer>td a{color:#9ecbff!important}
 body.zenx-admin-skin.zenx-dark .zenx-rcs-current{color:#9ecbff}
+
+/* v1.0.5 layout: sticky tabs, sub-tabs, sections, save bar (Quote style) */
+.zenx-ac{max-width:1400px;padding-bottom:90px}
+.zenx-ac .zca-sub{opacity:.75;margin:0 0 10px}
+.zenx-rcs-tabs{position:sticky;top:0;z-index:30;padding:10px 0;background:#f4f6f9}
+body.zenx-admin-skin.zenx-dark .zenx-rcs-tabs{background:#161b22}
+.zenx-rcs-tabs a{padding:11px 26px;font-size:16px;border:2px solid #2b6cb0;color:#2b6cb0;background:#fff}
+.zenx-rcs-tabs a:hover{background:#e8f1fa;color:#1d4e79;text-decoration:none}
+.zenx-rcs-tabs a.active{background:#2b6cb0;color:#fff}
+body.zenx-admin-skin.zenx-dark .zenx-rcs-tabs a{background:#1e242e;color:#8fc1f0;border-color:#8fc1f0}
+body.zenx-admin-skin.zenx-dark .zenx-rcs-tabs a:hover{background:#27313f;color:#bcd9f7}
+body.zenx-admin-skin.zenx-dark .zenx-rcs-tabs a.active{background:#2b6cb0;color:#fff;border-color:#2b6cb0}
+.zenx-ac .zca-subtabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.zenx-ac .zca-subtab{padding:8px 18px;font-size:14px;font-weight:700;border-radius:999px;border:2px solid #7aa7cf;color:#2b6cb0;background:#fff;cursor:pointer}
+.zenx-ac .zca-subtab.active{background:#2b6cb0;color:#fff;border-color:#2b6cb0}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-subtab{background:#1e242e;color:#8fc1f0;border-color:#4a6a8a}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-subtab.active{background:#2b6cb0;color:#fff}
+.zenx-ac .zca-panel{display:none}
+.zenx-ac .zca-panel.active{display:block}
+.zenx-ac.no-js .zca-panel{display:block}
+.zenx-ac .zca-chips{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.zenx-ac .zca-chip{background:#eef3f8;border:1px solid #cfdce9;border-radius:999px;padding:7px 16px;font-weight:700;color:#1b3a5c}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-chip{background:#27313f;border-color:#3d4a5a;color:#cfe2f5}
+.zenx-ac .zca-chip.zca-c-contacted{background:#fde8ea;border-color:#f0b6bc;color:#7f1d2d}
+.zenx-ac .zca-chip.zca-c-matched{background:#e6f7df;border-color:#a9d69b;color:#14532d}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-chip.zca-c-contacted{background:#4a2430;color:#f3c2c2;border-color:#7a3a46}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-chip.zca-c-matched{background:#24402a;color:#b7e4c7;border-color:#3d6a46}
+.zenx-ac .badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#e8eef5;color:#1b3a5c;font-size:12px;font-weight:700;white-space:nowrap}
+body.zenx-admin-skin.zenx-dark .zenx-ac .badge{background:#31435a;color:#d6e7f8}
+.zenx-ac .badge.zca-good{background:#dff2e2;color:#14532d}
+.zenx-ac .badge.zca-bad{background:#fbe0e0;color:#7f1d1d}
+.zenx-ac .badge.zca-warn{background:#fdf0d3;color:#713f12}
+body.zenx-admin-skin.zenx-dark .zenx-ac .badge.zca-good{background:#1d4028;color:#b7e4c7}
+body.zenx-admin-skin.zenx-dark .zenx-ac .badge.zca-bad{background:#4a2222;color:#f3c2c2}
+body.zenx-admin-skin.zenx-dark .zenx-ac .badge.zca-warn{background:#4a3a17;color:#f5dfae}
+.zenx-ac .zca-toolbar{position:sticky;top:64px;z-index:20;display:flex;gap:12px;flex-wrap:wrap;align-items:end;background:#fff;border:1px solid #dbe3ec;border-radius:12px;padding:14px 16px;margin:14px 0;color:#1c2733}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-toolbar{background:#1e242e;border-color:#39434f;color:#e2e8f0}
+.zenx-ac .zca-toolbar label{display:block;font-weight:700;margin:0 0 4px}
+.zenx-ac .zca-toolbar .zca-grow{flex:1 1 260px}
+.zenx-ac .zca-section{border:1px solid #dbe3ec;border-radius:12px;margin:14px 0;background:#fff;overflow:hidden;color:#1c2733}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-section{background:#1e242e;border-color:#39434f;color:#e2e8f0}
+.zenx-ac .zca-section>summary{cursor:pointer;font-size:17px;font-weight:700;padding:15px 18px;list-style:none}
+.zenx-ac .zca-section>summary::-webkit-details-marker{display:none}
+.zenx-ac .zca-section>summary:before{content:"\25B8 ";color:#2b6cb0}
+.zenx-ac .zca-section[open]>summary:before{content:"\25BE "}
+.zenx-ac .zca-rows{padding:2px 18px 14px}
+.zenx-ac .zca-row{display:grid;grid-template-columns:minmax(220px,1fr) minmax(240px,1.2fr);gap:18px;padding:13px 0;border-top:1px solid #e6edf4;align-items:start}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-row{border-top-color:#333c48}
+.zenx-ac .zca-row label{font-weight:700;display:block;margin:0}
+.zenx-ac .zca-help{opacity:.72;font-size:13px;margin-top:3px}
+.zenx-ac .zca-savebar{position:sticky;bottom:0;z-index:25;display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #dbe3ec;border-radius:12px;padding:13px 16px;margin-top:16px;box-shadow:0 -2px 10px rgba(0,0,0,.08);color:#1c2733}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-savebar{background:#232b36;border-color:#39434f;color:#e2e8f0}
+.zenx-ac .zca-unsaved{display:none;font-weight:700;color:#92400e;background:#fef3c7;border-radius:999px;padding:5px 13px}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-unsaved{color:#fde68a;background:#4a3a17}
+.zenx-ac .zca-unsaved.on{display:inline-block}
+.zenx-ac .zca-stat{font-size:26px;font-weight:800}
+@media(max-width:760px){.zenx-ac{padding:14px 12px 90px}.zenx-ac .zca-row{grid-template-columns:1fr;gap:6px}.zenx-ac .zca-toolbar{top:0}.zenx-rcs-tabs a{padding:9px 17px;font-size:15px}}
 </style>
 </head>
 <body>
 <?php require DIR_WS_INCLUDES . 'header.php'; ?>
-<div class="container-fluid zenx-ac">
+<div class="container-fluid zenx-ac no-js" id="zenxCartAbandonmentAdmin">
 <h1>zenX Cart Abandonment</h1>
-<p>Abandoned carts for registered customers, manual recovery email, automatic
+<p class="zca-sub">Abandoned carts for registered customers, manual recovery email, automatic
 reminder sequence, and recovered-sales results — one tool. Guests have no saved
 email, so they are not covered. Opted-out customers are skipped by both manual
 and automatic sends.</p>
@@ -679,6 +756,14 @@ Coupon: <?php echo $e($coupon['message']); ?>
 <?php if ($s['LAST_DRY_RUN_AT'] !== '') { ?><br>Last dry run: <?php echo $e($s['LAST_DRY_RUN_AT']); ?>
 (<?php echo $e($s['LAST_DRY_RUN_COUNT']); ?> recipient(s))<?php echo $dryCurrent ? ' — matches current settings.' : ' — settings changed since; dry-run again.'; ?><?php } ?>
 </div>
+<nav class="zca-subtabs">
+<button type="button" class="zca-subtab active" data-panel="zca-auto-overview">Overview &amp; sending</button>
+<button type="button" class="zca-subtab" data-panel="zca-auto-settings">Settings</button>
+<button type="button" class="zca-subtab" data-panel="zca-auto-test">Test email</button>
+<button type="button" class="zca-subtab" data-panel="zca-auto-optouts">Opt-outs</button>
+<button type="button" class="zca-subtab" data-panel="zca-auto-history">Send history</button>
+</nav>
+<div class="zca-panel active" id="zca-auto-overview">
 <div class="steps">
 <span class="step done">1. Set up below</span>
 <span class="step<?php echo $dryCurrent ? ' done' : ''; ?>">2. Dry run &amp; review recipients</span>
@@ -729,6 +814,8 @@ Send to the currently eligible recipients right now (only works when enabled + a
 <button type="submit" class="btn btn-warning">Run sending now</button></form>
 </div>
 
+</div>
+<div class="zca-panel" id="zca-auto-test">
 <div class="card"><h3>Test email</h3>
 <form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>">
 <?php echo $tokenField; ?><input type="hidden" name="ac_action" value="test_send">
@@ -740,62 +827,72 @@ Send to the currently eligible recipients right now (only works when enabled + a
 <p class="hint">Uses a sample product and a [TEST] subject. This explicit test sends even while automatic sending is off.</p>
 <button type="submit" class="btn btn-primary">Send test email</button></form></div>
 
+</div>
+<div class="zca-panel" id="zca-auto-settings">
+<div class="zca-toolbar"><div class="zca-grow"><label for="zcaSettingsSearch">Search settings</label>
+<input type="search" id="zcaSettingsSearch" class="form-control" placeholder="Try: delay, coupon, sender, template, timezone"></div>
+<div><button type="button" class="btn btn-default" id="zcaExpandAll">Expand all</button>
+<button type="button" class="btn btn-default" id="zcaCollapseAll">Collapse all</button></div></div>
 <div class="card"><h3>Settings</h3>
-<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>">
+<form method="post" id="zcaSettingsForm" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>">
 <?php echo $tokenField; ?><input type="hidden" name="ac_action" value="settings">
-<h4>Sequence &amp; timing</h4>
-<div class="grid">
-<div><label>First reminder delay (days)</label><input class="form-control" type="number" min="0" max="60" name="DELAY_DAYS" value="<?php echo $e($s['DELAY_DAYS']); ?>">
-<p class="hint">Basket dates are date-only, so 1 = next day.</p></div>
-<div><label>Second reminder after (days)</label><input class="form-control" type="number" min="0" max="60" name="INTERVAL2_DAYS" value="<?php echo $e($s['INTERVAL2_DAYS']); ?>"></div>
-<div><label>Third reminder after (days)</label><input class="form-control" type="number" min="0" max="60" name="INTERVAL3_DAYS" value="<?php echo $e($s['INTERVAL3_DAYS']); ?>"></div>
-<div><label>Maximum reminders per cart</label><select class="form-control" name="MAX_REMINDERS">
-<?php for ($i = 1; $i <= 3; $i++) { ?><option value="<?php echo $i; ?>"<?php echo (int)$s['MAX_REMINDERS'] === $i ? ' selected' : ''; ?>><?php echo $i; ?></option><?php } ?></select></div>
-<div><label>Ignore carts older than (days)</label><input class="form-control" type="number" min="1" max="365" name="MAX_AGE_DAYS" value="<?php echo $e($s['MAX_AGE_DAYS']); ?>"></div>
-<div><label>Maximum emails per run</label><input class="form-control" type="number" min="1" max="500" name="MAX_PER_RUN" value="<?php echo $e($s['MAX_PER_RUN']); ?>"></div>
-<div><label>Automatic send time</label><input class="form-control" type="time" name="SEND_TIME" value="<?php echo $e($s['SEND_TIME']); ?>">
-<p class="hint">Hourly cron sends once a day at/after this time.</p></div>
-<div><label>Auto-delete send history older than (days)</label><input class="form-control" type="number" min="0" max="3650" name="HISTORY_RETENTION_DAYS" value="<?php echo $e($s['HISTORY_RETENTION_DAYS']); ?>">
-<p class="hint">Deletes old send-history/email-log rows only — never carts or opt-outs. 0 = off. Runs on this page and hourly cron.<?php if (($s['LAST_CLEANUP_AT'] ?? '') !== '') { ?> Last cleanup: <?php echo $e($s['LAST_CLEANUP_AT']); ?>, deleted <?php echo $e($s['LAST_CLEANUP_COUNT']); ?> row(s).<?php } ?></p></div>
-<div><label>Timezone</label><input class="form-control" type="text" name="TIMEZONE" value="<?php echo $e($s['TIMEZONE']); ?>"></div>
-</div>
+<details class="zca-section" open><summary>Sequence &amp; timing</summary><div class="zca-rows">
+<div class="zca-row" data-search=""><div><label>First reminder delay (days)</label></div><div><input class="form-control" type="number" min="0" max="60" name="DELAY_DAYS" value="<?php echo $e($s['DELAY_DAYS']); ?>">
+<div class="zca-help">Basket dates are date-only, so 1 = next day.</div></div></div>
+<div class="zca-row" data-search=""><div><label>Second reminder after (days)</label></div><div><input class="form-control" type="number" min="0" max="60" name="INTERVAL2_DAYS" value="<?php echo $e($s['INTERVAL2_DAYS']); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Third reminder after (days)</label></div><div><input class="form-control" type="number" min="0" max="60" name="INTERVAL3_DAYS" value="<?php echo $e($s['INTERVAL3_DAYS']); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Maximum reminders per cart</label></div><div><select class="form-control" name="MAX_REMINDERS">
+<?php for ($i = 1; $i <= 3; $i++) { ?><option value="<?php echo $i; ?>"<?php echo (int)$s['MAX_REMINDERS'] === $i ? ' selected' : ''; ?>><?php echo $i; ?></option><?php } ?></select></div></div>
+<div class="zca-row" data-search=""><div><label>Ignore carts older than (days)</label></div><div><input class="form-control" type="number" min="1" max="365" name="MAX_AGE_DAYS" value="<?php echo $e($s['MAX_AGE_DAYS']); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Maximum emails per run</label></div><div><input class="form-control" type="number" min="1" max="500" name="MAX_PER_RUN" value="<?php echo $e($s['MAX_PER_RUN']); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Automatic send time</label></div><div><input class="form-control" type="time" name="SEND_TIME" value="<?php echo $e($s['SEND_TIME']); ?>">
+<div class="zca-help">Hourly cron sends once a day at/after this time.</div></div></div>
+<div class="zca-row" data-search=""><div><label>Auto-delete send history older than (days)</label></div><div><input class="form-control" type="number" min="0" max="3650" name="HISTORY_RETENTION_DAYS" value="<?php echo $e($s['HISTORY_RETENTION_DAYS']); ?>">
+<div class="zca-help">Deletes old send-history/email-log rows only — never carts or opt-outs. 0 = off. Runs on this page and hourly cron.<?php if (($s['LAST_CLEANUP_AT'] ?? '') !== '') { ?> Last cleanup: <?php echo $e($s['LAST_CLEANUP_AT']); ?>, deleted <?php echo $e($s['LAST_CLEANUP_COUNT']); ?> row(s).<?php } ?></div></div></div>
+<div class="zca-row" data-search=""><div><label>Timezone</label></div><div><input class="form-control" type="text" name="TIMEZONE" value="<?php echo $e($s['TIMEZONE']); ?>"></div></div>
+</div></details>
 
-<h4 style="margin-top:20px">Sender</h4>
-<div class="grid">
-<div><label>Sender name</label><input class="form-control" type="text" name="SENDER_NAME" value="<?php echo $e($s['SENDER_NAME']); ?>"></div>
-<div><label>Sender email</label><input class="form-control" type="email" name="SENDER_EMAIL" value="<?php echo $e($s['SENDER_EMAIL']); ?>"></div>
-<div><label>Reply-To email</label><input class="form-control" type="email" name="REPLY_TO" value="<?php echo $e($s['REPLY_TO']); ?>"></div>
-<div><label>Test email address</label><input class="form-control" type="email" name="TEST_EMAIL" value="<?php echo $e($s['TEST_EMAIL']); ?>"></div>
-</div>
-<label>Store address shown in email</label>
-<input class="form-control" type="text" name="STORE_ADDRESS" value="<?php echo $e($s['STORE_ADDRESS']); ?>">
+<details class="zca-section"><summary>Sender</summary><div class="zca-rows">
+<div class="zca-row" data-search=""><div><label>Sender name</label></div><div><input class="form-control" type="text" name="SENDER_NAME" value="<?php echo $e($s['SENDER_NAME']); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Sender email</label></div><div><input class="form-control" type="email" name="SENDER_EMAIL" value="<?php echo $e($s['SENDER_EMAIL']); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Reply-To email</label></div><div><input class="form-control" type="email" name="REPLY_TO" value="<?php echo $e($s['REPLY_TO']); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Test email address</label></div><div><input class="form-control" type="email" name="TEST_EMAIL" value="<?php echo $e($s['TEST_EMAIL']); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Store address shown in email</label></div>
+<div><input class="form-control" type="text" name="STORE_ADDRESS" value="<?php echo $e($s['STORE_ADDRESS']); ?>"></div></div>
+</div></details>
 
-<h4 style="margin-top:20px">Coupon (optional)</h4>
-<label class="check"><input type="checkbox" name="COUPON_ENABLED" value="1"<?php echo $s['COUPON_ENABLED'] === '1' ? ' checked' : ''; ?>>
-Include a coupon code in reminders</label>
-<div class="grid">
-<div><label>Coupon code (must already exist &amp; be active)</label>
-<input class="form-control" type="text" name="COUPON_CODE" list="ac-coupons" value="<?php echo $e($s['COUPON_CODE']); ?>">
+<details class="zca-section"><summary>Coupon (optional)</summary><div class="zca-rows">
+<div class="zca-row" data-search=""><div><label>Include a coupon code in reminders</label></div>
+<div><label class="check"><input type="checkbox" name="COUPON_ENABLED" value="1"<?php echo $s['COUPON_ENABLED'] === '1' ? ' checked' : ''; ?>>
+Include coupon</label></div></div>
+<div class="zca-row" data-search=""><div><label>Coupon code (must already exist &amp; be active)</label></div>
+<div><input class="form-control" type="text" name="COUPON_CODE" list="ac-coupons" value="<?php echo $e($s['COUPON_CODE']); ?>">
 <datalist id="ac-coupons"><?php foreach ($activeCoupons as $code) { ?><option value="<?php echo $e($code); ?>"><?php } ?></datalist>
-<p class="hint"><?php echo $e($coupon['message']); ?> Create coupons in Gift Certificates/Coupons first; this plugin never invents a discount.</p></div>
-<div><label>Coupon appears starting in reminder</label><select class="form-control" name="COUPON_STEP">
-<?php for ($i = 1; $i <= 3; $i++) { ?><option value="<?php echo $i; ?>"<?php echo (int)$s['COUPON_STEP'] === $i ? ' selected' : ''; ?>>Reminder <?php echo $i; ?></option><?php } ?></select></div>
-</div>
-<label>Coupon text</label>
-<textarea class="form-control" name="COUPON_TEXT" rows="3"><?php echo $e($s['COUPON_TEXT']); ?></textarea>
+<div class="zca-help"><?php echo $e($coupon['message']); ?> Create coupons in Gift Certificates/Coupons first; this plugin never invents a discount.</div></div></div>
+<div class="zca-row" data-search=""><div><label>Coupon appears starting in reminder</label></div><div><select class="form-control" name="COUPON_STEP">
+<?php for ($i = 1; $i <= 3; $i++) { ?><option value="<?php echo $i; ?>"<?php echo (int)$s['COUPON_STEP'] === $i ? ' selected' : ''; ?>>Reminder <?php echo $i; ?></option><?php } ?></select></div></div>
+<div class="zca-row" data-search=""><div><label>Coupon text</label></div>
+<div><textarea class="form-control" name="COUPON_TEXT" rows="3"><?php echo $e($s['COUPON_TEXT']); ?></textarea></div></div>
+</div></details>
 
-<h4 style="margin-top:20px">Email templates</h4>
-<p class="hint">Placeholders: {first_name} {last_name} {store_name} {items} {cart_url}
-{coupon_code} {coupon_text} {store_address} {unsubscribe_url}</p>
+<details class="zca-section"><summary>Email templates</summary><div class="zca-rows">
+<div class="zca-row" data-search=""><div><label>Placeholders</label>
+<div class="zca-help">{first_name} {last_name} {store_name} {items} {cart_url}
+{coupon_code} {coupon_text} {store_address} {unsubscribe_url}</div></div><div></div></div>
 <?php for ($i = 1; $i <= 3; $i++) { ?>
-<label>Reminder <?php echo $i; ?> subject</label>
-<input class="form-control" type="text" name="SUBJECT<?php echo $i; ?>" value="<?php echo $e($s['SUBJECT' . $i]); ?>">
-<label>Reminder <?php echo $i; ?> body</label>
-<textarea class="form-control" name="BODY<?php echo $i; ?>" rows="12"><?php echo $e($s['BODY' . $i]); ?></textarea>
+<div class="zca-row" data-search=""><div><label>Reminder <?php echo $i; ?> subject</label></div>
+<div><input class="form-control" type="text" name="SUBJECT<?php echo $i; ?>" value="<?php echo $e($s['SUBJECT' . $i]); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Reminder <?php echo $i; ?> body</label></div>
+<div><textarea class="form-control" name="BODY<?php echo $i; ?>" rows="12"><?php echo $e($s['BODY' . $i]); ?></textarea></div></div>
 <?php } ?>
-<p style="margin-top:16px"><button type="submit" class="btn btn-primary">Save settings</button></p>
+</div></details>
+<div class="zca-savebar"><button type="submit" class="btn btn-primary">Save settings</button>
+<span class="zca-unsaved" id="zcaUnsaved">Unsaved changes</span>
+<span class="hint">Changing a sending setting turns automatic sending off until a new dry run is approved.</span></div>
 </form></div>
 
+</div>
+<div class="zca-panel" id="zca-auto-optouts">
 <div class="card"><h3>Opt-outs</h3>
 <form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>">
 <?php echo $tokenField; ?><input type="hidden" name="ac_action" value="optout_add">
@@ -806,25 +903,84 @@ Include a coupon code in reminders</label>
 <?php if ($optouts === []) { ?><p style="margin-top:12px">No opt-outs recorded.</p><?php } else { ?>
 <table class="table table-striped"><thead><tr><th>Email</th><th>Customer</th><th>Source</th><th>Date</th><th></th></tr></thead><tbody>
 <?php foreach ($optouts as $o) { ?><tr><td><?php echo $e($o['email_address']); ?></td>
-<td><?php echo (int)$o['customers_id'] ?: '—'; ?></td><td><?php echo $e($o['source']); ?></td><td><?php echo $e($o['date_added']); ?></td>
+<td><?php echo (int)$o['customers_id'] ?: '—'; ?></td><td><span class="badge"><?php echo $e($o['source']); ?></span></td><td><?php echo $e($o['date_added']); ?></td>
 <td><form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>"><?php echo $tokenField; ?>
 <input type="hidden" name="ac_action" value="optout_remove">
 <input type="hidden" name="optout_email" value="<?php echo $e($o['email_address']); ?>">
 <button type="submit" class="btn btn-xs btn-default">Remove</button></form></td></tr><?php } ?>
 </tbody></table><?php } ?></div>
 
+</div>
+<div class="zca-panel" id="zca-auto-history">
 <div class="card"><h3>Send history</h3>
 <?php if ($history === []) { ?><p>No sends recorded yet.</p><?php } else { ?>
 <table class="table table-striped"><thead><tr><th>Date</th><th>Customer</th><th>Email</th><th>Step</th><th>Coupon</th><th>Status</th><th>Detail</th></tr></thead><tbody>
 <?php foreach ($history as $h) { ?><tr><td><?php echo $e($h['date_added']); ?></td>
 <td><?php echo (int)$h['customers_id'] ?: '—'; ?></td><td><?php echo $e($h['email_address']); ?></td>
 <td><?php echo (int)$h['step']; ?></td><td><?php echo $e($h['coupon_code']); ?></td>
-<td><?php echo $e($h['status']); ?></td><td><?php echo $e($h['detail']); ?></td></tr><?php } ?>
+<td><span class="badge<?php echo in_array($h['status'], ['sent','manual','test','automatic'], true) ? ' zca-good' : ($h['status'] === 'failed' ? ' zca-bad' : ' zca-warn'); ?>"><?php echo $e($h['status']); ?></span></td><td><?php echo $e($h['detail']); ?></td></tr><?php } ?>
 </tbody></table><?php } ?></div>
+</div>
 
 <?php } ?>
 <?php if ($tab === 'results') { rcs_render_results($db, $currencies, $e); } ?>
 </div>
+<script>
+(function(){
+ var root=document.getElementById('zenxCartAbandonmentAdmin'); if(root){root.classList.remove('no-js');}
+ var tabs=document.querySelectorAll('.zca-subtab');
+ function show(id){
+   var found=false;
+   tabs.forEach(function(t){var on=t.getAttribute('data-panel')===id; t.classList.toggle('active',on); if(on)found=true;});
+   document.querySelectorAll('.zca-panel').forEach(function(p){p.classList.toggle('active',p.id===id);});
+   return found;
+ }
+ tabs.forEach(function(t){t.addEventListener('click',function(){
+   var id=t.getAttribute('data-panel'); show(id);
+   if(history.replaceState){history.replaceState(null,'','#'+id);}
+ });});
+ if(tabs.length && location.hash){show(location.hash.substring(1));}
+ document.querySelectorAll('.zca-row').forEach(function(row){
+   row.setAttribute('data-search', row.textContent.toLowerCase());
+ });
+ var search=document.getElementById('zcaSettingsSearch');
+ if(search){search.addEventListener('input',function(){
+   var q=search.value.trim().toLowerCase();
+   document.querySelectorAll('.zca-section').forEach(function(sec){
+     var any=false;
+     sec.querySelectorAll('.zca-row').forEach(function(row){
+       var hit=!q || row.getAttribute('data-search').indexOf(q)>-1;
+       row.style.display=hit?'':'none'; if(hit)any=true;
+     });
+     sec.style.display=any?'':'none'; if(q&&any){sec.open=true;}
+   });
+ });}
+ var ex=document.getElementById('zcaExpandAll'), co=document.getElementById('zcaCollapseAll');
+ if(ex){ex.addEventListener('click',function(){document.querySelectorAll('.zca-section').forEach(function(s){s.open=true;});});}
+ if(co){co.addEventListener('click',function(){document.querySelectorAll('.zca-section').forEach(function(s){s.open=false;});});}
+ var form=document.getElementById('zcaSettingsForm'), badge=document.getElementById('zcaUnsaved');
+ if(form&&badge){
+   var dirty=false;
+   form.addEventListener('input',function(){dirty=true;badge.classList.add('on');});
+   form.addEventListener('change',function(){dirty=true;badge.classList.add('on');});
+   form.addEventListener('submit',function(){dirty=false;});
+   window.addEventListener('beforeunload',function(e){if(dirty){e.preventDefault();e.returnValue='';}});
+ }
+ var cartSearch=document.getElementById('zcaCartSearch');
+ if(cartSearch){cartSearch.addEventListener('input',function(){
+   var q=cartSearch.value.trim().toLowerCase(), groups={};
+   document.querySelectorAll('[data-zca-group]').forEach(function(row){
+     var g=row.getAttribute('data-zca-group');
+     if(!groups[g]){groups[g]=false;}
+     var hay=row.getAttribute('data-zca-search')||'';
+     if(!q || hay.indexOf(q)>-1){groups[g]=true;}
+   });
+   document.querySelectorAll('[data-zca-group]').forEach(function(row){
+     row.style.display=groups[row.getAttribute('data-zca-group')]?'':'none';
+   });
+ });}
+})();
+</script>
 <?php require DIR_WS_INCLUDES . 'footer.php'; ?>
 </body>
 </html>

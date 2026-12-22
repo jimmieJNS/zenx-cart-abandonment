@@ -3,7 +3,7 @@
 ## Where
 Admin > **Customers > zenX Cart Abandonment** (three tabs).
 Settings: **Configuration > zenX Cart Abandonment** plus the
-Automatic Reminders tab. Report: **Reports > Recovered Sales Results**.
+Automatic Reminders tab. Report: **Reports > zenX Cart Abandonment** (Results tab).
 
 ## Abandoned Carts tab (manual)
 1. Set "Show for last N days" and click Go.
@@ -16,6 +16,9 @@ Automatic Reminders tab. Report: **Reports > Recovered Sales Results**.
    customer's saved cart.
 
 ## Automatic Reminders tab
+Sub-tabs: Overview & sending / Settings / Test email / Opt-outs /
+Send history — each its own page. Settings are in collapsible
+sections with a search box and a sticky Save bar.
 Automatic sending starts **OFF**. Nothing emails customers until you
 dry-run, review the recipient list, and approve.
 1. **Settings** — sequence delays, maximum reminders, ignore carts older
@@ -48,9 +51,9 @@ delete the old plugin folder from `zc_plugins/` and update the cron
 path to the new folder/version.
 
 ## Migration
-Replaces Recover Cart Sales and zenX Abandoned Cart. Do not uninstall
+Replaces the predecessor abandoned-cart tools. Do not uninstall
 either first (that deletes settings) — install this plugin and it
 migrates settings/history/opt-outs and removes the old menus and
 plugin registrations. Then delete the old plugin folders, classic
-Recover Cart Sales webroot files, and point cron at
+predecessor webroot files, and point cron at
 `cron/zenx_cart_abandonment_cron.php --auto` hourly.

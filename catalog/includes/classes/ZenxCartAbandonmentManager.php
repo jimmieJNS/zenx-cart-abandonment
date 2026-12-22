@@ -184,12 +184,12 @@ class ZenxCartAbandonmentManager
     }
 
     /** One configuration group: zenX Cart Abandonment. Migrates the
-     *  predecessor groups (Recover Cart Sales / zenX Abandoned Cart) by
+     *  predecessor configuration groups by
      *  renaming the first found; installer merges any others. */
     public function configGroupId(): int
     {
-        $st = $this->pdo->prepare('SELECT configuration_group_id,configuration_group_title FROM `' . $this->table('configuration_group') . '` WHERE configuration_group_title IN (?,?,?) ORDER BY FIELD(configuration_group_title,?,?,?) LIMIT 1');
-        $st->execute(['zenX Cart Abandonment','Recover Cart Sales','zenX Abandoned Cart','zenX Cart Abandonment','Recover Cart Sales','zenX Abandoned Cart']);
+        $st = $this->pdo->prepare('SELECT configuration_group_id,configuration_group_title FROM `' . $this->table('configuration_group') . '` WHERE configuration_group_title IN (?,?,?,?,?,?,?) ORDER BY FIELD(configuration_group_title,?,?,?,?,?,?,?) LIMIT 1');
+        $st->execute(['zenX Cart Abandonment','Recover Cart Sales','zenX Abandoned Cart','zenX Recovered Cart Sales','Recovered Cart Sales','zenX Recover Cart Sales','zenX Recovered Sales Results','zenX Cart Abandonment','Recover Cart Sales','zenX Abandoned Cart','zenX Recovered Cart Sales','Recovered Cart Sales','zenX Recover Cart Sales','zenX Recovered Sales Results']);
         $row = $st->fetch();
         if ($row !== false) {
             $id = (int)$row['configuration_group_id'];
@@ -442,7 +442,7 @@ class ZenxCartAbandonmentManager
         $headers .= "MIME-Version: 1.0\r\n"
             . "Content-Type: text/plain; charset=UTF-8\r\n"
             . "Content-Transfer-Encoding: 8bit\r\n"
-            . "X-Mailer: zenX Cart Abandonment 1.0.3\r\n";
+            . "X-Mailer: zenX Cart Abandonment 1.0.7\r\n";
         $params = '-f' . $fromEmail;
         $encodedSubject = function_exists('mb_encode_mimeheader')
             ? mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n")

@@ -11,7 +11,7 @@
  * Gates for any real send: plugin installed/enabled, automatic sending
  * enabled in admin, owner approval of the exact reviewed settings, and
  * global SEND_EMAILS=true. Schedule --auto hourly, for example:
- *   5 * * * * www-data /usr/bin/php /path/to/zc_plugins/ZenxCartAbandonment/v1.0.3/cron/zenx_cart_abandonment_cron.php --auto >> /path/to/private/abandoned-cart.log 2>&1
+ *   5 * * * * www-data /usr/bin/php /path/to/zc_plugins/ZenxCartAbandonment/v1.0.7/cron/zenx_cart_abandonment_cron.php --auto >> /path/to/private/abandoned-cart.log 2>&1
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);

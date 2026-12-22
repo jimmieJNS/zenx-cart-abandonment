@@ -1,6 +1,5 @@
 <?php
 /*
-  $Id: recover_cart_sales.php, v4.00.00a 2012/04/23 testuser -> iChoze -> Zen Cart v1.5 $ Exp $
   zenX Cart Abandonment ENGLISH Language File
   zenX Cart Abandonment contribution: JM Ivler (c)
   Copyright (c) 2003-2005 JM Ivler
@@ -64,16 +63,16 @@ $define = [
    'TEXT_SET_CONTACTED' =>  'Set Contacted',
    'TEXT_FROM' =>  'From:',
    'TEXT_SUBJECT' =>  'Subject:',
-   // Results tab (formerly stats_recover_cart_sales language file)
-   'TABLE_HEADING_SCART_ID' => 'SCart ID',
-   'TABLE_HEADING_SCART_ADD_DATE' => 'Date Added to SC',
-   'TABLE_HEADING_SCART_SENT_DATE' => 'RC email sent',
+   // Results tab
+   'TABLE_HEADING_SCART_ID' => 'Notification ID',
+   'TABLE_HEADING_SCART_ADD_DATE' => 'Date Added',
+   'TABLE_HEADING_SCART_SENT_DATE' => 'Email Sent',
    'TABLE_HEADING_ORDER_DATE' => '(Recovered) Order Date',
    'TABLE_HEADING_ORDER_STATUS' => 'Status',
    'TABLE_HEADING_ORDER_AMOUNT' => 'Amount',
    'TOTAL_RECORDS' => 'Examined Notifications in date range:',
    'TOTAL_SALES' => 'Recovered Sales in date range:',
-   'TOTAL_SALES_EXPLANATION' => ' (Possible sales from customers who abandoned carts and were notified via RCS)',
+   'TOTAL_SALES_EXPLANATION' => ' (Possible sales from customers who abandoned carts and were notified via zenX Cart Abandonment)',
    'TOTAL_RECOVERED' => 'Total Recovered:',
 
 ];
