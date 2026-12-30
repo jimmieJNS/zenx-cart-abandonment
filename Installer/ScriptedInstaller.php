@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && PHP_SAPI !== 'cli') { die('Illegal Access'); }
 use Zencart\PluginSupport\ScriptedInstaller as ScriptedInstallBase;
 
 /**
@@ -350,6 +351,41 @@ class ScriptedInstaller extends ScriptedInstallBase
         parent::executeUpgrade($oldVersion);
         return true;
     }
+    /** Remove this plugin's Configuration section once its keys are
+     *  gone. Only deletes the group row when no configuration rows
+     *  remain in it, so a shared group (e.g. the common "zenX"
+     *  group) survives while another plugin still uses it. */
+    private function zenxDeleteEmptyConfigurationGroup(string $title): void
+    {
+        global $db;
+        $prefix = defined('DB_PREFIX') ? (string)DB_PREFIX : '';
+        $groupTable = defined('TABLE_CONFIGURATION_GROUP')
+            ? TABLE_CONFIGURATION_GROUP : $prefix . 'configuration_group';
+        $configTable = defined('TABLE_CONFIGURATION')
+            ? TABLE_CONFIGURATION : $prefix . 'configuration';
+        $db->Execute("DELETE FROM " . $groupTable
+            . " WHERE configuration_group_title = '"
+            . $db->prepare_input($title) . "'"
+            . " AND NOT EXISTS (SELECT 1 FROM " . $configTable
+            . " WHERE " . $configTable . ".configuration_group_id = "
+            . $groupTable . ".configuration_group_id)");
+    }
+
+    /** Hide this plugin's Configuration section on uninstall while
+     *  keeping its setting values for a reinstall (documented in
+     *  README/INSTRUCTIONS, with purge SQL there). */
+    private function zenxHideConfigurationGroup(string $title): void
+    {
+        global $db;
+        $prefix = defined('DB_PREFIX') ? (string)DB_PREFIX : '';
+        $groupTable = defined('TABLE_CONFIGURATION_GROUP')
+            ? TABLE_CONFIGURATION_GROUP : $prefix . 'configuration_group';
+        $db->Execute("UPDATE " . $groupTable . " SET visible = 0"
+            . " WHERE configuration_group_title = '"
+            . $db->prepare_input($title) . "'");
+    }
+
+
 
     protected function executeUninstall()
     {
@@ -363,6 +399,7 @@ class ScriptedInstaller extends ScriptedInstallBase
             $keys[] = ZenxCartAbandonmentManager::PREFIX . $short;
         }
         $this->zenxDeleteConfigurationKeys($keys);
+        $this->zenxDeleteEmptyConfigurationGroup('zenX Cart Abandonment');
         parent::executeUninstall();
         return true;
     }

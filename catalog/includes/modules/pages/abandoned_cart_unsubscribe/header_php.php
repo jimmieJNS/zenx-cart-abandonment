@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && PHP_SAPI !== 'cli') { die('Illegal Access'); }
 /** zenX Cart Abandonment one-click unsubscribe (signed link from email). */
 require_once dirname(__DIR__, 4) . '/includes/classes/ZenxCartAbandonmentManager.php';
 $zenxAcMessage = 'This unsubscribe link is not valid.';
