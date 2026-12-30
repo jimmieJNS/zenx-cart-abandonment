@@ -86,7 +86,10 @@ function rcs_send_manual($manager, $db, $currencies): array
 {
     $report = ['sent' => [], 'skipped_optout' => [], 'rows' => []];
     $subject = trim((string)($_POST['subject'] ?? ''));
-    if ($subject === '') $subject = EMAIL_TEXT_SUBJECT;
+    if ($subject === '') {
+        $manualSubject = trim((string)($manager->settings()['MANUAL_SUBJECT'] ?? ''));
+        $subject = $manualSubject !== '' ? strtr($manualSubject, ['{store_name}' => STORE_NAME]) : EMAIL_TEXT_SUBJECT;
+    }
     $psText = trim((string)($_POST['message'] ?? ''));
     $psHtml = trim((string)($_POST['message_html'] ?? ''));
     foreach ((array)($_POST['custid'] ?? []) as $rawCid) {
@@ -206,11 +209,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $sendTime = trim((string)($_POST['SEND_TIME'] ?? '10:30'));
         if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $sendTime)) $sendTime = '10:30';
         $manager->saveSetting('SEND_TIME', $sendTime);
-        $tz = trim((string)($_POST['TIMEZONE'] ?? 'America/New_York'));
-        if (!in_array($tz, timezone_identifiers_list(), true)) $tz = 'America/New_York';
+        $tz = trim((string)($_POST['TIMEZONE'] ?? ''));
+        if ($tz !== '' && !in_array($tz, timezone_identifiers_list(), true)) $tz = '';
         $manager->saveSetting('TIMEZONE', $tz);
         foreach (['SENDER_NAME','SENDER_EMAIL','REPLY_TO','STORE_ADDRESS','SUBJECT1','BODY1','SUBJECT2','BODY2',
-                  'SUBJECT3','BODY3','COUPON_CODE','COUPON_TEXT','TEST_EMAIL'] as $key) {
+                  'SUBJECT3','BODY3','COUPON_CODE','COUPON_TEXT','TEST_EMAIL','MANUAL_SUBJECT','TEST_SUBJECT_PREFIX'] as $key) {
             $manager->saveSetting($key, trim((string)($_POST[$key] ?? '')));
         }
         $manager->saveSetting('COUPON_ENABLED', ($_POST['COUPON_ENABLED'] ?? '') === '1' ? '1' : '0');
@@ -267,7 +270,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'items' => [['qty' => 1, 'name' => 'Sample Product', 'model' => 'TEST-1']],
         ];
         $mail = $manager->renderEmail($sample, $step);
-        $res = $manager->sendMail($to, '[TEST] ' . $mail['subject'], $mail['body'], (string)($mail['html'] ?? ''));
+        $testPrefix = (string)($manager->settings()['TEST_SUBJECT_PREFIX'] ?? '[TEST] ');
+            $res = $manager->sendMail($to, $testPrefix . $mail['subject'], $mail['body'], (string)($mail['html'] ?? ''));
         $manager->recordHistory($sample, $mail, $res['ok'] ? 'test' : 'failed', 'admin test: ' . $res['detail']);
         $messageStack->add_session($res['ok']
             ? 'Test reminder ' . $step . ' sent to ' . $to . '.'
@@ -879,7 +883,12 @@ Send to the currently eligible recipients right now (only works when enabled + a
 <div class="zca-help">Hourly cron sends once a day at/after this time.</div></div></div>
 <div class="zca-row" data-search=""><div><label>Auto-delete send history older than (days)</label></div><div><input class="form-control" type="number" min="0" max="3650" name="HISTORY_RETENTION_DAYS" value="<?php echo $e($s['HISTORY_RETENTION_DAYS']); ?>">
 <div class="zca-help">Deletes old send-history/email-log rows only — never carts or opt-outs. 0 = off. Runs on this page and hourly cron.<?php if (($s['LAST_CLEANUP_AT'] ?? '') !== '') { ?> Last cleanup: <?php echo $e($s['LAST_CLEANUP_AT']); ?>, deleted <?php echo $e($s['LAST_CLEANUP_COUNT']); ?> row(s).<?php } ?></div></div></div>
-<div class="zca-row" data-search=""><div><label>Timezone</label></div><div><input class="form-control" type="text" name="TIMEZONE" value="<?php echo $e($s['TIMEZONE']); ?>"></div></div>
+<div class="zca-row" data-search=""><div><label>Timezone</label></div><div><input class="form-control" type="text" name="TIMEZONE" value="<?php echo $e($s['TIMEZONE']); ?>" placeholder="Blank = store timezone">
+<div class="zca-help">Default: blank, which uses the store timezone. Set e.g. America/New_York only to override it.</div></div></div>
+<div class="zca-row" data-search=""><div><label>Manual email default subject</label></div><div><input class="form-control" type="text" name="MANUAL_SUBJECT" value="<?php echo $e($s['MANUAL_SUBJECT'] ?? ''); ?>" placeholder="Blank = Inquiry from {store_name}">
+<div class="zca-help">Default: blank (the general "Inquiry from {store_name}"). Placeholder: {store_name}.</div></div></div>
+<div class="zca-row" data-search=""><div><label>Test email subject prefix</label></div><div><input class="form-control" type="text" name="TEST_SUBJECT_PREFIX" value="<?php echo $e($s['TEST_SUBJECT_PREFIX'] ?? '[TEST] '); ?>">
+<div class="zca-help">Default: [TEST] </div></div></div>
 </div></details>
 
 <details class="zca-section"><summary>Sender</summary><div class="zca-rows">

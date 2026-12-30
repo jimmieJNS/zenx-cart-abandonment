@@ -54,7 +54,9 @@ class ZenxCartAbandonmentManager
             'MAX_AGE_DAYS' => ['Ignore Carts Older Than (days)', '14'],
             'MAX_PER_RUN' => ['Maximum Emails Per Run', '25'],
             'SEND_TIME' => ['Automatic Send Time (HH:MM)', '10:30'],
-            'TIMEZONE' => ['Send Timezone', 'America/New_York'],
+            'TIMEZONE' => ['Send Timezone (blank = store timezone)', ''],
+            'MANUAL_SUBJECT' => ['Manual Email Default Subject', ''],
+            'TEST_SUBJECT_PREFIX' => ['Test Email Subject Prefix', '[TEST] '],
             'SENDER_NAME' => ['Sender Name', ''],
             'SENDER_EMAIL' => ['Sender Email', ''],
             'REPLY_TO' => ['Reply-To Email', ''],
@@ -373,8 +375,10 @@ class ZenxCartAbandonmentManager
     public function timezone(): DateTimeZone
     {
         $s = $this->settings();
-        try { return new DateTimeZone((string)($s['TIMEZONE'] ?: 'America/New_York')); }
-        catch (Exception $e) { return new DateTimeZone('America/New_York'); }
+        $tz = trim((string)($s['TIMEZONE'] ?? ''));
+        if ($tz === '') $tz = date_default_timezone_get() ?: 'UTC';
+        try { return new DateTimeZone($tz); }
+        catch (Exception $e) { return new DateTimeZone(date_default_timezone_get() ?: 'UTC'); }
     }
 
     public function siteUrl(): string
