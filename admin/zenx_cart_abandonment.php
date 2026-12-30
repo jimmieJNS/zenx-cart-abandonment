@@ -151,8 +151,23 @@ function rcs_send_manual($manager, $db, $currencies): array
         $email .= "\n\nDon't want cart reminders? Unsubscribe here: " . $unsubUrl;
 
         $custname = trim($fname . ' ' . $lname);
-        $htmlMsg = ['EMAIL_MESSAGE_HTML' => nl2br($email) . $psHtml];
         $textMsg = strip_tags($email . "\n\n" . $psText);
+        $paras = [];
+        foreach (preg_split('/\n\s*\n/', strip_tags($email)) ?: [] as $para) {
+            $para = trim($para);
+            if ($para !== '') $paras[] = $para;
+        }
+        if ($psHtml === '' && $psText !== '') $paras[] = $psText;
+        $tableItems = [];
+        foreach ($rows as $row) {
+            $tableItems[] = ['name' => (string)$row['name'], 'model' => (string)$row['model'],
+                'qty' => rtrim(rtrim(number_format((float)$row['qty'], 2), '0'), '.'),
+                'amount' => number_format((float)$row['qty'] * (float)$row['price'], 2)];
+        }
+        $htmlMsg = ['EMAIL_MESSAGE_HTML' => $manager->brandedEmailHtml(
+            'Your cart is saved', $paras, $tableItems,
+            ['Return to your cart' => $manager->siteUrl() . '/index.php?main_page=shopping_cart'])
+            . $psHtml];
         zen_mail($custname, $emailAddr, $subject, $textMsg, STORE_NAME, STORE_OWNER_EMAIL_ADDRESS,
             $htmlMsg, 'zenx_cart_abandonment');
         if (zen_not_null(rcs_cfg('RCS_EMAIL_COPIES_TO'))) {
@@ -252,7 +267,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'items' => [['qty' => 1, 'name' => 'Sample Product', 'model' => 'TEST-1']],
         ];
         $mail = $manager->renderEmail($sample, $step);
-        $res = $manager->sendMail($to, '[TEST] ' . $mail['subject'], $mail['body']);
+        $res = $manager->sendMail($to, '[TEST] ' . $mail['subject'], $mail['body'], (string)($mail['html'] ?? ''));
         $manager->recordHistory($sample, $mail, $res['ok'] ? 'test' : 'failed', 'admin test: ' . $res['detail']);
         $messageStack->add_session($res['ok']
             ? 'Test reminder ' . $step . ' sent to ' . $to . '.'
@@ -809,7 +824,10 @@ Customers who ordered since the basket date are already excluded.</p>
         . (!empty($it['model']) ? ' (' . $it['model'] . ')' : '')) . '<br>'; } ?></td></tr>
 <?php } ?></tbody></table>
 <?php if ($preview !== null) { ?><h4>Preview of first email</h4>
-<p><strong>Subject:</strong> <?php echo $e($preview['subject']); ?></p><pre><?php echo $e($preview['body']); ?></pre><?php } ?>
+<p><strong>Subject:</strong> <?php echo $e($preview['subject']); ?></p><pre><?php echo $e($preview['body']); ?></pre>
+<?php if (!empty($preview['html'])) { ?><h4>HTML preview</h4>
+<iframe title="Branded HTML email preview" style="width:100%;height:640px;border:1px solid #d7e0ea;background:#fff" srcdoc="<?php echo $e($preview['html']); ?>"></iframe><?php } ?>
+<?php } ?>
 <?php } } ?>
 
 <form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>" style="margin-top:16px">

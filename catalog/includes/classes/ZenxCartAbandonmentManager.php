@@ -219,6 +219,10 @@ class ZenxCartAbandonmentManager
             'COUPON_ENABLED','COUPON_CODE','COUPON_STEP','COUPON_TEXT'];
         $parts = [];
         foreach ($keys as $k) $parts[] = $k . '=' . (string)($s[$k] ?? '');
+        // Email format is part of what the owner approves: the branded
+        // HTML format pauses automatic sending until a fresh dry run is
+        // reviewed and approved.
+        $parts[] = 'FORMAT=branded-html-v1';
         return hash('sha256', implode("\n", $parts));
     }
 
@@ -419,16 +423,175 @@ class ZenxCartAbandonmentManager
             '{unsubscribe_url}' => $this->siteUrl() . '/index.php?main_page=abandoned_cart_unsubscribe&c=' . $cid
                 . '&e=' . rawurlencode($email) . '&t=' . $this->unsubscribeToken($cid, $email),
         ];
+        $body = strtr((string)$s['BODY' . $step], $vars);
+        // Branded HTML part built from the merchant's own template text:
+        // the plain items block becomes the product table, everything
+        // else keeps the edited wording (URLs linkified).
+        $itemsBlock = implode("\n", $lines);
+        $paras = [];
+        foreach (preg_split('/\n\s*\n/', $body) ?: [] as $para) {
+            $para = trim($para);
+            if ($para === '' || $para === $itemsBlock) continue;
+            $paras[] = $para;
+        }
+        $tableItems = [];
+        foreach ($items as $it) {
+            $tableItems[] = ['name' => (string)$it['name'],
+                'model' => (string)($it['model'] ?? ''),
+                'qty' => rtrim(rtrim(number_format((float)$it['qty'], 2, '.', ''), '0'), '.')];
+        }
+        $html = $this->brandedEmailHtml('Your cart is saved', $paras, $tableItems,
+            ['Return to your cart' => $vars['{cart_url}']], true);
         return [
             'subject' => strtr((string)$s['SUBJECT' . $step], $vars),
-            'body' => strtr((string)$s['BODY' . $step], $vars),
+            'body' => $body,
+            'html' => $html,
             'coupon_code' => $couponCode,
             'step' => $step,
         ];
     }
 
-    public function sendMail(string $to, string $subject, string $body): array
+    /* ---- Branded customer email (shared zenX design) ----
+     * Light background, store name/address/phone at left, logo at right,
+     * navy #173f63 headings and product table. Values come from store
+     * configuration/settings so the CLI cron renders the same email. */
+    private function brandedStoreInfo(): array
     {
+        $s = $this->settings();
+        $name = trim((string)$this->rawConfig('STORE_NAME', '')) ?: 'Store';
+        $phone = trim((string)$this->rawConfig('STORE_PHONE', ''));
+        $address = [];
+        $raw = str_replace(['<br>', '<br/>', '<br />'], "\n", (string)($s['STORE_ADDRESS'] ?? ''));
+        foreach (preg_split('/\R/', strip_tags($raw)) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '') continue;
+            if ($address === [] && !preg_match('/\d/', $line)) continue;
+            if ($phone !== '' && preg_replace('/\D+/', '', $line) === preg_replace('/\D+/', '', $phone)) continue;
+            if (preg_match('/^[\d\s()+\-.]+$/', $line) && strlen(preg_replace('/\D+/', '', $line)) >= 7) {
+                if ($phone === '') $phone = $line;
+                continue;
+            }
+            $address[] = $line;
+        }
+        return ['name' => $name, 'address' => $address, 'phone' => $phone];
+    }
+
+    private function brandedLogoUrl(): string
+    {
+        $base = $this->siteUrl();
+        if ($base === '') return '';
+        $file = defined('EMAIL_LOGO_FILENAME') && trim((string)EMAIL_LOGO_FILENAME) !== ''
+            ? trim((string)EMAIL_LOGO_FILENAME) : 'header.jpg';
+        return $base . '/email/' . $file;
+    }
+
+    private function brandedHeaderHtml(string $title, bool $withLogo = false): string
+    {
+        $info = $this->brandedStoreInfo();
+        $e = static function ($v): string {
+            return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+        };
+        $left = '<div style="font-size:20px;font-weight:bold;color:#173f63;line-height:1.2">'
+            . $e($info['name']) . '</div>';
+        foreach ($info['address'] as $line) {
+            $left .= '<div style="font-size:12px;color:#555555;line-height:1.45">' . $e($line) . '</div>';
+        }
+        if ($info['phone'] !== '') {
+            $left .= '<div style="font-size:12px;color:#555555;line-height:1.45">' . $e($info['phone']) . '</div>';
+        }
+        $logo = $withLogo ? $this->brandedLogoUrl() : '';
+        if ($logo !== '') {
+            $right = '<img src="' . $e($logo) . '" alt="' . $e($info['name'])
+                . '" style="max-width:220px;max-height:64px;border:0">';
+        } else {
+            $right = '<div style="display:inline-block;background:#173f63;color:#ffffff;'
+                . 'font-size:13px;font-weight:bold;letter-spacing:1px;padding:8px 14px;border-radius:4px">'
+                . $e(strtoupper($title)) . '</div>';
+        }
+        return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+            . 'style="border-collapse:collapse;background:#ffffff"><tr>'
+            . '<td align="left" valign="top" style="font-family:Arial,Helvetica,sans-serif;padding:0 12px 10px 0">'
+            . $left . '</td>'
+            . '<td align="right" valign="top" style="font-family:Arial,Helvetica,sans-serif;padding:0 0 10px 0">'
+            . $right . '</td></tr></table>'
+            . '<div style="border-top:3px solid #173f63;margin:0 0 16px 0"></div>';
+    }
+
+    /**
+     * Branded HTML body. $paragraphs: plain-text paragraphs (URLs are
+     * linkified). $items: rows with name/model/qty/amount keys (model and
+     * amount columns appear only when a row carries them). $links:
+     * label => URL navy buttons.
+     */
+    public function brandedEmailHtml(string $title, array $paragraphs, array $items = [], array $links = [], bool $withLogo = false): string
+    {
+        $e = static function ($v): string {
+            return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+        };
+        $html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#222222;'
+            . 'background:#ffffff;max-width:680px;margin:0 auto;padding:8px 4px">'
+            . ($withLogo ? $this->brandedHeaderHtml($title, true) : '')
+            . '<h2 style="font-size:18px;color:#173f63;margin:0 0 12px 0">' . $e($title) . '</h2>';
+        foreach ($paragraphs as $para) {
+            $para = trim((string)$para);
+            if ($para === '') continue;
+            $safe = nl2br($e($para));
+            $safe = preg_replace_callback('#https?://[^\s<]+#', static function ($m) {
+                $url = rtrim($m[0], '.,)');
+                return '<a href="' . $url . '" style="color:#173f63">' . $url . '</a>'
+                    . substr($m[0], strlen($url));
+            }, $safe);
+            $html .= '<p style="font-size:14px;line-height:1.55;margin:0 0 12px 0">' . $safe . '</p>';
+        }
+        if ($items !== []) {
+            $hasModel = false;
+            $hasAmount = false;
+            foreach ($items as $it) {
+                if (trim((string)($it['model'] ?? '')) !== '') $hasModel = true;
+                if (trim((string)($it['amount'] ?? '')) !== '') $hasAmount = true;
+            }
+            $th = 'background:#173f63;color:#ffffff;font-size:12px;text-align:left;padding:8px 10px';
+            $html .= '<table width="100%" cellpadding="0" cellspacing="0" '
+                . 'style="border-collapse:collapse;border:1px solid #d7e0ea;margin:4px 0 16px 0"><tr>'
+                . '<th style="' . $th . '">Item</th>'
+                . ($hasModel ? '<th style="' . $th . '">Model</th>' : '')
+                . '<th style="' . $th . ';text-align:right">Qty</th>'
+                . ($hasAmount ? '<th style="' . $th . ';text-align:right">Amount</th>' : '')
+                . '</tr>';
+            $i = 0;
+            foreach ($items as $it) {
+                $bg = ($i++ % 2 === 1) ? 'background:#f2f6fa;' : '';
+                $td = $bg . 'font-size:13px;padding:8px 10px;border-top:1px solid #d7e0ea;vertical-align:top';
+                $html .= '<tr><td style="' . $td . '">' . $e($it['name'] ?? '') . '</td>'
+                    . ($hasModel ? '<td style="' . $td . '">' . $e($it['model'] ?? '') . '</td>' : '')
+                    . '<td style="' . $td . ';text-align:right">' . $e($it['qty'] ?? '') . '</td>'
+                    . ($hasAmount ? '<td style="' . $td . ';text-align:right">' . $e($it['amount'] ?? '') . '</td>' : '')
+                    . '</tr>';
+            }
+            $html .= '</table>';
+        }
+        foreach ($links as $label => $url) {
+            if (trim((string)$url) === '') continue;
+            $html .= '<p style="margin:0 0 12px 0"><a href="' . $e($url) . '" '
+                . 'style="display:inline-block;background:#173f63;color:#ffffff;text-decoration:none;'
+                . 'font-size:14px;font-weight:bold;padding:10px 18px;border-radius:4px">'
+                . $e($label) . '</a></p>';
+        }
+        $info = $this->brandedStoreInfo();
+        $html .= '<div style="border-top:1px solid #d7e0ea;margin-top:18px;padding-top:10px;'
+            . 'font-size:12px;color:#666666">Thank you,<br>' . $e($info['name'])
+            . ($info['phone'] !== '' ? ' &middot; ' . $e($info['phone']) : '')
+            . '</div></div>';
+        return $html;
+    }
+
+    public function sendMail(string $to, string $subject, string $body, string $html = ''): array
+    {
+        // Direct mail() must respect the store email switch on every
+        // path, including the admin test send.
+        if (!$this->sendEmailsEnabled()) {
+            return ['ok' => false, 'detail' => 'Store SEND_EMAILS is off; nothing was sent.'];
+        }
         $s = $this->settings();
         $fromEmail = trim((string)$s['SENDER_EMAIL']);
         $fromName = trim((string)$s['SENDER_NAME']) ?: (string)$this->rawConfig('STORE_NAME', 'Store');
@@ -445,10 +608,25 @@ class ZenxCartAbandonmentManager
         }
         // MIME-Version + 8bit transfer encoding: without them rspamd added
         // MISSING_MIME_VERSION (+1.95) and R_BAD_CTE_7BIT (+1.05).
-        $headers .= "MIME-Version: 1.0\r\n"
-            . "Content-Type: text/plain; charset=UTF-8\r\n"
-            . "Content-Transfer-Encoding: 8bit\r\n"
-            . "X-Mailer: zenX Cart Abandonment 1.0.9\r\n";
+        // With an HTML part the message is multipart/alternative and the
+        // plain-text part is the merchant template exactly as before.
+        $headers .= "MIME-Version: 1.0\r\n";
+        if ($html !== '') {
+            $boundary = 'zenx_' . bin2hex(random_bytes(12));
+            $headers .= 'Content-Type: multipart/alternative; boundary="' . $boundary . "\"\r\n";
+            $body = '--' . $boundary . "\r\n"
+                . "Content-Type: text/plain; charset=UTF-8\r\n"
+                . "Content-Transfer-Encoding: 8bit\r\n\r\n"
+                . $body . "\r\n--" . $boundary . "\r\n"
+                . "Content-Type: text/html; charset=UTF-8\r\n"
+                . "Content-Transfer-Encoding: base64\r\n\r\n"
+                . chunk_split(base64_encode($html))
+                . '--' . $boundary . "--\r\n";
+        } else {
+            $headers .= "Content-Type: text/plain; charset=UTF-8\r\n"
+                . "Content-Transfer-Encoding: 8bit\r\n";
+        }
+        $headers .= "X-Mailer: zenX Cart Abandonment 1.0.11\r\n";
         $params = '-f' . $fromEmail;
         $encodedSubject = function_exists('mb_encode_mimeheader')
             ? mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n")
@@ -485,7 +663,7 @@ class ZenxCartAbandonmentManager
         $sent = 0; $failed = 0; $recipients = [];
         foreach ($result['eligible'] as $cand) {
             $mail = $this->renderEmail($cand);
-            $res = $this->sendMail((string)$cand['customers_email_address'], $mail['subject'], $mail['body']);
+            $res = $this->sendMail((string)$cand['customers_email_address'], $mail['subject'], $mail['body'], (string)($mail['html'] ?? ''));
             $this->recordHistory($cand, $mail, $res['ok'] ? 'sent' : 'failed', $source . ': ' . $res['detail']);
             if ($res['ok']) {
                 $sent++;
