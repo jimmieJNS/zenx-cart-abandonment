@@ -1,6 +1,6 @@
-# zenX Cart Abandonment v1.0.7
+# zenX Cart Abandonment v1.0.9
 
-Single encapsulated Zen Cart 2.2.x plugin combining everything from
+Single encapsulated Zen Cart 2.0.0 through 2.2.3 plugin combining everything from
 the predecessor manual abandoned-cart tool (manual email, contacted
 tracking, recovered-sales report — original by JM Ivler et al.) and the
 predecessor automatic-reminder tool (reminder sequences with dry-run approval,
@@ -17,7 +17,7 @@ state is preserved; nothing sends until a dry run is reviewed and
 approved, and global SEND_EMAILS must be true.
 
 ## Install / migration
-Upload `ZenxCartAbandonment/v1.0.7/` under `zc_plugins/`, install in
+Upload `ZenxCartAbandonment/v1.0.9/` under `zc_plugins/`, install in
 Plugin Manager. Installer is idempotent and non-destructive: creates
 tables if missing, inserts only missing settings, migrates predecessor
 configuration groups into one, deregisters predecessor admin pages and
@@ -32,7 +32,7 @@ classic predecessor webroot files
 (`YOUR_ADMIN/recover_cart_sales.php`, `stats_recover_cart_sales.php`,
 related language/extra_datafiles, `email/email_template_recover_cart_sales.html`),
 and update cron to hourly:
-`php zc_plugins/ZenxCartAbandonment/v1.0.7/cron/zenx_cart_abandonment_cron.php --auto`
+`php zc_plugins/ZenxCartAbandonment/v1.0.9/cron/zenx_cart_abandonment_cron.php --auto`
 
 ### Upgrading from v1.0.1 or earlier (plugin renamed in v1.0.2)
 
@@ -47,10 +47,18 @@ keys (`RCS_*`, `ZENX_ABANDONED_CART_*`) and the `zenx_` tables are
 unchanged, so history, opt-outs and approval state carry over
 untouched. After the new version shows as installed and enabled,
 delete the old plugin folder from `zc_plugins/` and update the cron
-path to `zc_plugins/ZenxCartAbandonment/v1.0.7/cron/zenx_cart_abandonment_cron.php --auto`.
+path to `zc_plugins/ZenxCartAbandonment/v1.0.9/cron/zenx_cart_abandonment_cron.php --auto`.
 
 ## Uninstall / purge
 Uninstall removes menu entries and all settings; data tables are kept.
 Purge manually if wanted: DROP zenx_scart, zenx_abandoned_cart_reminders,
 zenx_abandoned_cart_optouts, zenx_abandoned_cart_history.
 External services: none.
+
+## v1.0.8 (2026-12-23)
+
+Zen Cart 2.0.0-2.2.3 compatibility: installer configuration key writes/deletes wrapped for 2.0.0 (no ScriptedInstallHelpers). Installer executeUpgrade() signature made compatible with the 2.0.0 parent (optional $oldVersion).
+
+## v1.0.9 (2026-12-23)
+
+A customer who has already been **sent a quote** (zenX Quote-to-Order, matched by account or email, sent on/after the cart date) now shows **Contacted** on the Abandoned Carts list with the quote sent date, is not pre-checked for manual email, and is skipped by automatic reminders — they have already been contacted about that cart. If they add to the cart again after the quote was sent, the cart counts as uncontacted again. The dry-run report counts these as "quote already sent". No settings or database change; upgrade via Plugin Manager, delete the old version folder, and update the cron path to `zc_plugins/ZenxCartAbandonment/v1.0.9/cron/zenx_cart_abandonment_cron.php --auto`.

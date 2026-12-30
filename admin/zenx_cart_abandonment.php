@@ -353,6 +353,9 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
 
     $grandTotal = 0.0;
     $shown = 0;
+    // Sent quotes count as contacted (zenX Quote-to-Order), matched by
+    // account or email, when the quote was sent on/after the cart date.
+    $quoteSentMap = $manager->quoteSentMap();
     ?>
     <form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=carts'); ?>">
     <?php echo $tokenField; ?>
@@ -378,6 +381,13 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
             && (time() - (int)rcs_cfg('RCS_EMAIL_TTL', '90') * 86400) <= strtotime((string)$f['datemodified'])) {
             $contacted = true;
             $sentDate = (string)$f['datemodified'];
+        }
+        $sentQuoteDate = $quoteSentMap['c:' . $cid] ?? ($quoteSentMap['e:' . strtolower($emailAddr)] ?? '');
+        if ($sentQuoteDate !== '' && strcmp($sentQuoteDate, $basketDate) >= 0
+            && (time() - (int)rcs_cfg('RCS_EMAIL_TTL', '90') * 86400) <= strtotime($sentQuoteDate)
+            && strcmp($sentQuoteDate, $sentDate) > 0) {
+            $contacted = true;
+            $sentDate = $sentQuoteDate;
         }
         $optedOut = $manager->isOptedOut($cid, $emailAddr);
         $checked = !$contacted && !$optedOut;
@@ -785,7 +795,8 @@ Coupon: <?php echo $e($coupon['message']); ?>
 Skipped in window: guest/POS <?php echo (int)$dryResult['excluded']['guest_or_pos']; ?>,
 invalid email <?php echo (int)$dryResult['excluded']['invalid_email']; ?>,
 opted out <?php echo (int)$dryResult['excluded']['opted_out']; ?>,
-waiting for next-step interval <?php echo (int)$dryResult['excluded']['waiting_interval']; ?>.
+waiting for next-step interval <?php echo (int)$dryResult['excluded']['waiting_interval']; ?>,
+quote already sent <?php echo (int)($dryResult['excluded']['quote_sent'] ?? 0); ?>.
 Customers who ordered since the basket date are already excluded.</p>
 <?php if ($dryResult['eligible'] === []) { ?><p>No one would be emailed right now.</p><?php } else { ?>
 <table class="table table-striped"><thead><tr><th>Customer</th><th>Email</th><th>Basket date</th><th>Reminder</th><th>Items</th></tr></thead><tbody>

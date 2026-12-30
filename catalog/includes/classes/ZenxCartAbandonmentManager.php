@@ -316,16 +316,21 @@ class ZenxCartAbandonmentManager
             $opted['e:' . $o['e']] = true;
             if ((int)$o['customers_id'] > 0) $opted['c:' . (int)$o['customers_id']] = true;
         }
+        // A customer who was already sent a quote for this cart has been
+        // contacted: never queue an abandonment reminder for them.
+        $quoteSent = $this->quoteSentMap();
         $intervals = [2 => max(0, (int)$s['INTERVAL2_DAYS']), 3 => max(0, (int)$s['INTERVAL3_DAYS'])];
         $now = new DateTimeImmutable('now', $tz);
         $eligible = [];
-        $excluded = ['guest_or_pos' => 0, 'invalid_email' => 0, 'opted_out' => 0, 'waiting_interval' => 0];
+        $excluded = ['guest_or_pos' => 0, 'invalid_email' => 0, 'opted_out' => 0, 'waiting_interval' => 0, 'quote_sent' => 0];
         foreach ($rows as $row) {
             $cid = (int)$row['customers_id'];
             $email = trim((string)$row['customers_email_address']);
             if ($cid <= 0 || $cid === $guestId || ($posEmail !== '' && strtolower($email) === $posEmail)) { $excluded['guest_or_pos']++; continue; }
             if (!filter_var($email, FILTER_VALIDATE_EMAIL)) { $excluded['invalid_email']++; continue; }
             if (isset($opted['e:' . strtolower($email)]) || isset($opted['c:' . $cid])) { $excluded['opted_out']++; continue; }
+            $sentQuote = $quoteSent['c:' . $cid] ?? ($quoteSent['e:' . strtolower($email)] ?? '');
+            if ($sentQuote !== '' && strcmp($sentQuote, (string)$row['basket_date']) >= 0) { $excluded['quote_sent']++; continue; }
             $step = (int)$row['reminders_sent'] + 1;
             if ($step > 1 && !empty($row['last_sent'])) {
                 $last = new DateTimeImmutable((string)$row['last_sent'], $tz);
@@ -442,7 +447,7 @@ class ZenxCartAbandonmentManager
         $headers .= "MIME-Version: 1.0\r\n"
             . "Content-Type: text/plain; charset=UTF-8\r\n"
             . "Content-Transfer-Encoding: 8bit\r\n"
-            . "X-Mailer: zenX Cart Abandonment 1.0.7\r\n";
+            . "X-Mailer: zenX Cart Abandonment 1.0.9\r\n";
         $params = '-f' . $fromEmail;
         $encodedSubject = function_exists('mb_encode_mimeheader')
             ? mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n")
@@ -545,6 +550,39 @@ class ZenxCartAbandonmentManager
             WHERE CAST(email_address AS BINARY)=CAST(? AS BINARY) OR (customers_id>0 AND customers_id=?)');
         $st->execute([strtolower(trim($email)), $customersId]);
         return (int)$st->fetchColumn() > 0;
+    }
+
+    /**
+     * Latest sent-quote date (Ymd) per customer, from zenX Quote-to-Order
+     * when installed: ['c:<customers_id>' => 'Ymd', 'e:<email>' => 'Ymd'].
+     * A sent quote means the customer has been contacted about their cart,
+     * so the carts list shows Contacted and automatic reminders skip them
+     * (until they add to the cart again after the quote was sent).
+     * Empty when the quote module/table is absent.
+     */
+    public function quoteSentMap(): array
+    {
+        if (!$this->tableExists('zenx_quote_quotes')) return [];
+        $t = $this->table('zenx_quote_quotes');
+        try {
+            $rows = $this->pdo->query("SELECT customers_id, LOWER(customer_email) AS email,"
+                . " DATE_FORMAT(MAX(sent_date), '%Y%m%d') AS sent"
+                . " FROM `$t` WHERE sent_date IS NOT NULL"
+                . " AND status IN ('sent','viewed','accepted','converted','declined','expired')"
+                . " GROUP BY customers_id, LOWER(customer_email)")->fetchAll();
+        } catch (Exception $e) {
+            return [];
+        }
+        $map = [];
+        foreach ($rows as $row) {
+            $sent = (string)($row['sent'] ?? '');
+            if ($sent === '') continue;
+            $cid = (int)($row['customers_id'] ?? 0);
+            if ($cid > 0 && strcmp($sent, $map['c:' . $cid] ?? '') > 0) $map['c:' . $cid] = $sent;
+            $email = strtolower(trim((string)($row['email'] ?? '')));
+            if ($email !== '' && strcmp($sent, $map['e:' . $email] ?? '') > 0) $map['e:' . $email] = $sent;
+        }
+        return $map;
     }
 
     /** Mark a customer contacted in the original zenx_scart table. */
