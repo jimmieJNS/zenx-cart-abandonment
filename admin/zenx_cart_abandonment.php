@@ -471,8 +471,8 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
     </form>
     </div>
     <div class="zca-chips">
-      <span class="zca-chip">Uncontacted (<?php echo (int)$statusCounts['uncontacted']; ?>) — safe carts pre-checked</span>
-      <span class="zca-chip zca-c-contacted">Contacted (<?php echo (int)$statusCounts['contacted']; ?>)</span>
+      <span class="zca-chip zca-c-uncontacted">NOT CONTACTED (<?php echo (int)$statusCounts['uncontacted']; ?>) — safe carts pre-checked</span>
+      <span class="zca-chip zca-c-contacted">CONTACTED &#10003; (<?php echo (int)$statusCounts['contacted']; ?>)</span>
       <span class="zca-chip zca-c-matched">Matched order</span>
       <span class="zca-chip">Opted out (<?php echo (int)$statusCounts['opted_out']; ?>) — cannot be checked</span>
     </div>
@@ -579,10 +579,15 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
           <td align="center" width="1%"><input type="checkbox" name="custid[]" value="<?php echo $cid; ?>"
             <?php echo (rcs_cfg('RCS_AUTO_CHECK', 'true') === 'true' && $checked) ? 'checked' : ''; ?>
             <?php echo $optedOut ? 'disabled title="Opted out"' : ''; ?>></td>
-          <td width="9%"><b><?php echo $sentDate !== '' ? $e(rcs_date_short($sentDate)) : TEXT_NOT_CONTACTED; ?></b>
-            <?php echo $optedOut ? '<br>Opted out' : ''; ?></td>
+          <td width="14%"><?php if ($contacted) { ?>
+            <span class="badge zca-good zca-contact-badge"><?php echo TEXT_CONTACTED_BADGE; ?></span>
+            <?php if ($sentDate !== '') { ?><br><small><?php echo $e(rcs_date_short($sentDate)); ?></small><?php } ?>
+            <?php } else { ?>
+            <span class="badge zca-warn zca-contact-badge"><?php echo TEXT_NOT_CONTACTED_BADGE; ?></span>
+            <?php } ?>
+            <?php echo $optedOut ? '<br><span class="badge zca-bad">Opted out</span>' : ''; ?></td>
           <td width="15%"><?php echo $e(rcs_date_short($basketDate)); ?></td>
-          <td width="30%"><a href="<?php echo zen_href_link(FILENAME_CUSTOMERS, 'search=' . urlencode((string)$f['customers_lastname'])); ?>" target="_blank"><?php
+          <td width="25%"><a href="<?php echo zen_href_link(FILENAME_CUSTOMERS, 'search=' . urlencode((string)$f['customers_lastname'])); ?>" target="_blank"><?php
             echo $isCurrent ? '<span class="zenx-rcs-current">' . $e($name) . '</span>' : $e($name);
             ?></a><?php echo $e($statusText); ?></td>
           <td colspan="2" width="30%"><a href="<?php echo zen_href_link('mail.php', 'selected_box=tools&customer=' . urlencode($emailAddr)); ?>" target="_blank"><?php echo $e($emailAddr); ?></a></td>
@@ -637,7 +642,11 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
         ?>
         <tr data-zca-group="<?php echo $cid; ?>"><td align="right" colspan="8"><b><?php echo TABLE_CART_TOTAL; ?></b> <?php echo $currencies->format($cartTotal); ?></td></tr>
         <tr data-zca-group="<?php echo $cid; ?>"><td colspan="8" align="right">
+          <?php if (!$contacted) { ?>
           <button type="submit" class="btn btn-xs btn-default" form="rcs-contacted-<?php echo $cid; ?>"><?php echo TEXT_SET_CONTACTED; ?></button>
+          <?php } else { ?>
+          <span class="badge zca-good zca-contact-badge"><?php echo TEXT_CONTACTED_BADGE; ?><?php echo $sentDate !== '' ? ' ' . $e(rcs_date_short($sentDate)) : ''; ?></span>
+          <?php } ?>
           <button type="submit" class="btn btn-xs btn-danger" form="rcs-delete-<?php echo $cid; ?>"
             onclick="return confirm('Delete this cart?');"><?php echo IMAGE_DELETE; ?></button>
         </td></tr>
@@ -677,8 +686,10 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
     </form>
     <?php
     // Separate POST forms for set-contacted/delete (referenced by form= above).
-    foreach (array_keys($customers) as $cid) {
-        foreach (['contacted' => 'setcontacted', 'delete' => 'delete'] as $idPart => $actionName) {
+    foreach ($customers as $cid => $cust) {
+        $formActions = ['delete' => 'delete'];
+        if (empty($cust['contacted'])) $formActions = ['contacted' => 'setcontacted'] + $formActions;
+        foreach ($formActions as $idPart => $actionName) {
             echo '<form id="rcs-' . $idPart . '-' . (int)$cid . '" method="post" action="'
                 . zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=carts') . '" style="display:none">'
                 . $tokenField
@@ -894,14 +905,16 @@ body.zenx-admin-skin.zenx-dark .zenx-ac .step{border-color:#3a4452}
 .zenx-rcs-tabs a{border:1px solid #d7e2ee;border-radius:999px;padding:8px 16px;font-weight:600;text-decoration:none}
 .zenx-rcs-tabs a.active{background:var(--zenx-primary,#1b3a5c);color:#fff;border-color:transparent}
 body.zenx-admin-skin tr.zenx-rcs-customer>td{background:#e8f4ff!important;color:#12263a!important;border-top:3px solid #2f80ed!important;font-size:14px;line-height:1.45}
-body.zenx-admin-skin tr.zenx-rcs-contacted>td{background:#fde8ea!important;border-top-color:#d64550!important}
-body.zenx-admin-skin tr.zenx-rcs-matched>td{background:#e6f7df!important;border-top-color:#4c9a3f!important}
+body.zenx-admin-skin tr.zenx-rcs-uncontacted>td{background:#fff4d6!important;border-top-color:#d97706!important}
+body.zenx-admin-skin tr.zenx-rcs-contacted>td{background:#e6f7df!important;border-top-color:#2e7d32!important}
+body.zenx-admin-skin tr.zenx-rcs-matched>td{background:#e0ecff!important;border-top-color:#2f80ed!important}
 body.zenx-admin-skin tr.zenx-rcs-customer>td a{color:#0b4f8a!important;font-weight:600;text-decoration:underline;text-underline-offset:2px}
 body.zenx-admin-skin .zenx-rcs-current{color:#0b4f8a;font-weight:700}
 body.zenx-admin-skin tr.zenx-rcs-product>td{font-size:14px;line-height:1.45}
 body.zenx-admin-skin.zenx-dark tr.zenx-rcs-customer>td{background:#17324f!important;color:#eaf4ff!important;border-top-color:#5aa9e6!important}
-body.zenx-admin-skin.zenx-dark tr.zenx-rcs-contacted>td{background:#4a2430!important;border-top-color:#e5737d!important}
-body.zenx-admin-skin.zenx-dark tr.zenx-rcs-matched>td{background:#24402a!important;border-top-color:#7bc47f!important}
+body.zenx-admin-skin.zenx-dark tr.zenx-rcs-uncontacted>td{background:#4a3a17!important;border-top-color:#f5c04e!important}
+body.zenx-admin-skin.zenx-dark tr.zenx-rcs-contacted>td{background:#24402a!important;border-top-color:#7bc47f!important}
+body.zenx-admin-skin.zenx-dark tr.zenx-rcs-matched>td{background:#17324f!important;border-top-color:#5aa9e6!important}
 body.zenx-admin-skin.zenx-dark tr.zenx-rcs-customer>td a{color:#9ecbff!important}
 body.zenx-admin-skin.zenx-dark .zenx-rcs-current{color:#9ecbff}
 
@@ -927,11 +940,14 @@ body.zenx-admin-skin.zenx-dark .zenx-ac .zca-subtab.active{background:#2b6cb0;co
 .zenx-ac .zca-chips{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
 .zenx-ac .zca-chip{background:#eef3f8;border:1px solid #cfdce9;border-radius:999px;padding:7px 16px;font-weight:700;color:#1b3a5c}
 body.zenx-admin-skin.zenx-dark .zenx-ac .zca-chip{background:#27313f;border-color:#3d4a5a;color:#cfe2f5}
-.zenx-ac .zca-chip.zca-c-contacted{background:#fde8ea;border-color:#f0b6bc;color:#7f1d2d}
-.zenx-ac .zca-chip.zca-c-matched{background:#e6f7df;border-color:#a9d69b;color:#14532d}
-body.zenx-admin-skin.zenx-dark .zenx-ac .zca-chip.zca-c-contacted{background:#4a2430;color:#f3c2c2;border-color:#7a3a46}
-body.zenx-admin-skin.zenx-dark .zenx-ac .zca-chip.zca-c-matched{background:#24402a;color:#b7e4c7;border-color:#3d6a46}
+.zenx-ac .zca-chip.zca-c-uncontacted{background:#fdf0d3;border-color:#e8c877;color:#713f12}
+.zenx-ac .zca-chip.zca-c-contacted{background:#dff2e2;border-color:#9fd3ae;color:#14532d}
+.zenx-ac .zca-chip.zca-c-matched{background:#e0ecff;border-color:#a9c6f5;color:#173a6b}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-chip.zca-c-uncontacted{background:#4a3a17;color:#f5dfae;border-color:#8a6d2f}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-chip.zca-c-contacted{background:#1d4028;color:#b7e4c7;border-color:#2e6b3e}
+body.zenx-admin-skin.zenx-dark .zenx-ac .zca-chip.zca-c-matched{background:#17324f;color:#bcd9f7;border-color:#3d5a7a}
 .zenx-ac .badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#e8eef5;color:#1b3a5c;font-size:12px;font-weight:700;white-space:nowrap}
+.zenx-ac .badge.zca-contact-badge{font-size:13px;padding:5px 12px;letter-spacing:.02em;white-space:normal;text-align:center;line-height:1.3}
 body.zenx-admin-skin.zenx-dark .zenx-ac .badge{background:#31435a;color:#d6e7f8}
 .zenx-ac .badge.zca-good{background:#dff2e2;color:#14532d}
 .zenx-ac .badge.zca-bad{background:#fbe0e0;color:#7f1d1d}

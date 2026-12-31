@@ -1,4 +1,4 @@
-# zenX Cart Abandonment v1.0.14
+# zenX Cart Abandonment v1.0.15
 
 Single encapsulated Zen Cart 2.0.0 through 2.2.3 plugin combining everything from
 the predecessor manual abandoned-cart tool (manual email, contacted
@@ -17,7 +17,7 @@ state is preserved; nothing sends until a dry run is reviewed and
 approved, and global SEND_EMAILS must be true.
 
 ## Install / migration
-Upload `ZenxCartAbandonment/v1.0.11/` under `zc_plugins/`, install in
+Upload `ZenxCartAbandonment/v1.0.15/` under `zc_plugins/`, install in
 Plugin Manager. Installer is idempotent and non-destructive: creates
 tables if missing, inserts only missing settings, migrates predecessor
 configuration groups into one, deregisters predecessor admin pages and
@@ -32,7 +32,7 @@ classic predecessor webroot files
 (`YOUR_ADMIN/recover_cart_sales.php`, `stats_recover_cart_sales.php`,
 related language/extra_datafiles, `email/email_template_recover_cart_sales.html`),
 and update cron to hourly:
-`php zc_plugins/ZenxCartAbandonment/v1.0.14/cron/zenx_cart_abandonment_cron.php --auto`
+`php zc_plugins/ZenxCartAbandonment/v1.0.15/cron/zenx_cart_abandonment_cron.php --auto`
 
 ### Upgrading from v1.0.1 or earlier (plugin renamed in v1.0.2)
 
@@ -47,7 +47,7 @@ keys (`RCS_*`, `ZENX_ABANDONED_CART_*`) and the `zenx_` tables are
 unchanged, so history, opt-outs and approval state carry over
 untouched. After the new version shows as installed and enabled,
 delete the old plugin folder from `zc_plugins/` and update the cron
-path to `zc_plugins/ZenxCartAbandonment/v1.0.14/cron/zenx_cart_abandonment_cron.php --auto`.
+path to `zc_plugins/ZenxCartAbandonment/v1.0.15/cron/zenx_cart_abandonment_cron.php --auto`.
 
 ## Uninstall / purge
 Uninstall removes menu entries and all settings; data tables are kept.
@@ -92,3 +92,17 @@ auto-cleanup are unchanged. Update the cron path to
 ## v1.0.13 (2026-12-30)
 
 Hardcoded-settings audit: send timezone package default is now blank = store timezone (shops that set a timezone keep it); manual-email default subject and test-email subject prefix are settings. Automatic sending remains off until dry-run approval, unchanged.
+
+## v1.0.15 (2026-12-31)
+
+Carts list contacted status is now unmistakable: every cart shows a
+green **CONTACTED ✓** badge with the contacted date under it, or an
+amber **NOT CONTACTED** badge. The customer-row tint and the legend
+chips match (amber = not contacted, green = contacted, blue = matched
+order; light and dark admin). The **Set Contacted** button — and its
+form — now appears **only on uncontacted carts**; a contacted cart
+shows the green CONTACTED ✓ badge with its date at the bottom instead,
+so there is no button inviting a second contact. Display only: no
+settings, data, handlers or email changes; automatic sending on/off
+and dry-run approval are unchanged. Update the cron path to
+`zc_plugins/ZenxCartAbandonment/v1.0.15/cron/zenx_cart_abandonment_cron.php --auto`.

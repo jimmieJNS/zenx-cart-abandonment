@@ -7,13 +7,16 @@ Automatic Reminders tab. Report: **Reports > zenX Cart Abandonment** (Results ta
 
 ## Carts tab (manual)
 1. Set "Show for last N days" and click Go.
-2. Rows are color-coded: uncontacted, contacted (pink), matched order
-   (green). "Safe" carts are pre-checked per settings; opted-out
-   customers cannot be checked and are always skipped.
+2. Every cart shows its contacted status as a badge: green
+   **CONTACTED ✓** with the contacted date, or amber **NOT CONTACTED**
+   (row tint matches; matched order is blue). "Safe" carts are
+   pre-checked per settings; opted-out customers cannot be checked
+   and are always skipped.
 3. Edit subject/PS if wanted, then **Send Email** to checked customers.
    They are marked contacted and the send is recorded in Send history.
-4. **Set Contacted** marks without emailing; **Delete** removes the
-   customer's saved cart.
+4. **Set Contacted** (shown only on NOT CONTACTED carts) marks without
+   emailing; contacted carts show the green CONTACTED ✓ badge instead.
+   **Delete** removes the customer's saved cart.
 
 ## Automatic Reminders tab
 Sub-tabs: Overview & sending / Settings / Test email / Opt-outs /
@@ -95,3 +98,17 @@ auto-cleanup are unchanged. Update the cron path to
 ## v1.0.13 (2026-12-30)
 
 Hardcoded-settings audit: send timezone package default is now blank = store timezone (shops that set a timezone keep it); manual-email default subject and test-email subject prefix are settings. Automatic sending remains off until dry-run approval, unchanged.
+
+## v1.0.15 (2026-12-31)
+
+Carts list contacted status is now unmistakable: every cart shows a
+green **CONTACTED ✓** badge with the contacted date under it, or an
+amber **NOT CONTACTED** badge. The customer-row tint and the legend
+chips match (amber = not contacted, green = contacted, blue = matched
+order; light and dark admin). The **Set Contacted** button — and its
+form — now appears **only on uncontacted carts**; a contacted cart
+shows the green CONTACTED ✓ badge with its date at the bottom instead,
+so there is no button inviting a second contact. Display only: no
+settings, data, handlers or email changes; automatic sending on/off
+and dry-run approval are unchanged. Update the cron path to
+`zc_plugins/ZenxCartAbandonment/v1.0.15/cron/zenx_cart_abandonment_cron.php --auto`.
