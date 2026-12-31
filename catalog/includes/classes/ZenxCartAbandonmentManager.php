@@ -45,6 +45,9 @@ class ZenxCartAbandonmentManager
             'LAST_DRY_RUN_HASH' => ['Last Dry Run Settings Hash', ''],
             'LAST_AUTO_RUN_DATE' => ['Last Automatic Run Date', ''],
             'HISTORY_RETENTION_DAYS' => ['Auto-Delete Send History Older Than (days, 0=off)', '14'],
+            // Display only: deliberately NOT part of settingsHash(), so
+            // changing it never affects sending or owner approval.
+            'LIST_PER_PAGE' => ['Admin List Rows Per Page (carts, history, opt-outs, results)', '25'],
             'LAST_CLEANUP_AT' => ['Last History Cleanup At', ''],
             'LAST_CLEANUP_COUNT' => ['Last History Cleanup Deleted Count', '0'],
             'DELAY_DAYS' => ['First Reminder Delay (days after basket date)', '1'],
@@ -723,6 +726,123 @@ class ZenxCartAbandonmentManager
     {
         $st = $this->pdo->prepare('DELETE FROM `' . $this->table('zenx_abandoned_cart_optouts') . '` WHERE CAST(email_address AS BINARY)=CAST(? AS BINARY)');
         $st->execute([strtolower(trim($email))]);
+    }
+
+    /** All opt-outs as lookup sets: ['ids' => [id => true], 'emails' => [email => true]]. */
+    public function optoutSets(): array
+    {
+        $this->ensureSchema();
+        $sets = ['ids' => [], 'emails' => []];
+        foreach ($this->pdo->query('SELECT customers_id, LOWER(email_address) AS e FROM `'
+            . $this->table('zenx_abandoned_cart_optouts') . '`') as $o) {
+            if ((int)$o['customers_id'] > 0) $sets['ids'][(int)$o['customers_id']] = true;
+            if ((string)$o['e'] !== '') $sets['emails'][(string)$o['e']] = true;
+        }
+        return $sets;
+    }
+
+    /** Admin list rows per page (LIST_PER_PAGE setting, default 25). */
+    public function listPerPage(): int
+    {
+        return max(5, min(200, (int)($this->settings()['LIST_PER_PAGE'] ?? 25)));
+    }
+
+    public function historyCount(): int
+    {
+        $this->ensureSchema();
+        return (int)$this->pdo->query('SELECT COUNT(*) FROM `'
+            . $this->table('zenx_abandoned_cart_history') . '`')->fetchColumn();
+    }
+
+    public function optoutCount(): int
+    {
+        $this->ensureSchema();
+        return (int)$this->pdo->query('SELECT COUNT(*) FROM `'
+            . $this->table('zenx_abandoned_cart_optouts') . '`')->fetchColumn();
+    }
+
+    /**
+     * One page of send history, newest first, with the total matching.
+     * $opts: q (email/detail/status/customer id), status, from/to
+     * (YYYY-MM-DD), per, offset. Returns ['rows' => [...], 'total' => n].
+     */
+    public function historyPage(array $opts = []): array
+    {
+        $this->ensureSchema();
+        $where = ['1=1'];
+        $args = [];
+        $q = trim((string)($opts['q'] ?? ''));
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            if (preg_match('/\d/', $q)) {
+                $where[] = '(email_address LIKE ? OR detail LIKE ? OR status LIKE ? OR customers_id = ?)';
+                array_push($args, $like, $like, $like, (int)preg_replace('/\D+/', '', $q));
+            } else {
+                $where[] = '(email_address LIKE ? OR detail LIKE ? OR status LIKE ?)';
+                array_push($args, $like, $like, $like);
+            }
+        }
+        $status = trim((string)($opts['status'] ?? ''));
+        if ($status !== '') { $where[] = 'status = ?'; $args[] = $status; }
+        foreach (['from' => '>=', 'to' => '<='] as $key => $op) {
+            $d = (string)($opts[$key] ?? '');
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+                $where[] = "date_added $op ?";
+                $args[] = $d . ($key === 'from' ? ' 00:00:00' : ' 23:59:59');
+            }
+        }
+        $from = ' FROM `' . $this->table('zenx_abandoned_cart_history')
+            . '` WHERE ' . implode(' AND ', $where);
+        $st = $this->pdo->prepare('SELECT COUNT(*)' . $from);
+        $st->execute($args);
+        $total = (int)$st->fetchColumn();
+        $per = max(1, (int)($opts['per'] ?? $this->listPerPage()));
+        $offset = max(0, (int)($opts['offset'] ?? 0));
+        $st = $this->pdo->prepare('SELECT *' . $from
+            . ' ORDER BY history_id DESC LIMIT ? OFFSET ?');
+        $i = 1;
+        foreach ($args as $a) $st->bindValue($i++, $a);
+        $st->bindValue($i++, $per, PDO::PARAM_INT);
+        $st->bindValue($i, $offset, PDO::PARAM_INT);
+        $st->execute();
+        return ['rows' => $st->fetchAll(), 'total' => $total];
+    }
+
+    /**
+     * One page of opt-outs, newest first, with the total matching.
+     * $opts: q (email/source/customer id), per, offset.
+     */
+    public function optoutsPage(array $opts = []): array
+    {
+        $this->ensureSchema();
+        $where = ['1=1'];
+        $args = [];
+        $q = trim((string)($opts['q'] ?? ''));
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            if (preg_match('/\d/', $q)) {
+                $where[] = '(email_address LIKE ? OR source LIKE ? OR customers_id = ?)';
+                array_push($args, $like, $like, (int)preg_replace('/\D+/', '', $q));
+            } else {
+                $where[] = '(email_address LIKE ? OR source LIKE ?)';
+                array_push($args, $like, $like);
+            }
+        }
+        $from = ' FROM `' . $this->table('zenx_abandoned_cart_optouts')
+            . '` WHERE ' . implode(' AND ', $where);
+        $st = $this->pdo->prepare('SELECT COUNT(*)' . $from);
+        $st->execute($args);
+        $total = (int)$st->fetchColumn();
+        $per = max(1, (int)($opts['per'] ?? $this->listPerPage()));
+        $offset = max(0, (int)($opts['offset'] ?? 0));
+        $st = $this->pdo->prepare('SELECT *' . $from
+            . ' ORDER BY date_added DESC, email_address ASC LIMIT ? OFFSET ?');
+        $i = 1;
+        foreach ($args as $a) $st->bindValue($i++, $a);
+        $st->bindValue($i++, $per, PDO::PARAM_INT);
+        $st->bindValue($i, $offset, PDO::PARAM_INT);
+        $st->execute();
+        return ['rows' => $st->fetchAll(), 'total' => $total];
     }
 
     /** Opted-out lookup shared by manual and automatic sends. */

@@ -48,6 +48,50 @@ function rcs_date_short($rawDate): string
     return $ts ? date(DATE_FORMAT, $ts) : $rawDate;
 }
 
+/** Rows per page for every admin list: LIST_PER_PAGE setting (default
+ *  25), with a 10/25/50/100 override in the filter. Display only. */
+function zca_per_page($manager): int
+{
+    return in_array((int)($_GET['per_page'] ?? 0), [10, 25, 50, 100], true)
+        ? (int)$_GET['per_page'] : $manager->listPerPage();
+}
+function zca_per_options($manager, int $perPage): string
+{
+    $html = '';
+    foreach (array_unique([$manager->listPerPage(), 10, 25, 50, 100]) as $n) {
+        $html .= '<option value="' . (int)$n . '"'
+            . ($perPage === (int)$n ? ' selected' : '') . '>' . (int)$n . '</option>';
+    }
+    return $html;
+}
+function zca_valid_date($v): string
+{
+    return is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)
+        && checkdate((int)substr($v, 5, 2), (int)substr($v, 8, 2), (int)substr($v, 0, 4))
+        ? $v : '';
+}
+/** Pager nav: Showing X-Y of Z, Page P of N, Prev/Next + page numbers. */
+function zca_pager(array $params, string $pageKey, int $cur, int $total, int $perPage, string $hash = ''): string
+{
+    $pages = max(1, (int)ceil($total / $perPage));
+    $shown = $total === 0 ? 0 : min($perPage, $total - ($cur - 1) * $perPage);
+    $from = $total === 0 ? 0 : ($cur - 1) * $perPage + 1;
+    $html = '<nav class="zca-pager" aria-label="List pages"><span>Showing '
+        . $from . '&ndash;' . ($total === 0 ? 0 : $from + $shown - 1)
+        . ' of ' . $total . ' &middot; Page ' . $cur . ' of ' . $pages . '</span> ';
+    $link = static function (int $p, string $label, bool $current = false) use ($params, $pageKey, $hash): string {
+        if ($current) return '<strong aria-current="page">' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</strong> ';
+        return '<a href="' . zen_href_link(FILENAME_ZENX_CART_ABANDONMENT,
+            http_build_query($params + [$pageKey => $p])) . $hash . '">'
+            . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</a> ';
+    };
+    if ($cur > 1) $html .= $link($cur - 1, '‹ Prev');
+    $lo = max(1, min($cur - 2, $pages - 4));
+    for ($p = $lo; $p <= min($pages, $lo + 4); $p++) $html .= $link($p, (string)$p, $p === $cur);
+    if ($cur < $pages) $html .= $link($cur + 1, 'Next ›');
+    return $html . '</nav>';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST'
     && !hash_equals((string)($_SESSION['securityToken'] ?? ''), (string)($_POST['securityToken'] ?? ''))) {
     $messageStack->add_session('Security token mismatch.', 'error');
@@ -202,6 +246,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'DELAY_DAYS' => [0, 60], 'INTERVAL2_DAYS' => [0, 60], 'INTERVAL3_DAYS' => [0, 60],
             'MAX_REMINDERS' => [1, 3], 'MAX_AGE_DAYS' => [1, 365], 'MAX_PER_RUN' => [1, 500],
             'COUPON_STEP' => [1, 3], 'HISTORY_RETENTION_DAYS' => [0, 3650],
+            'LIST_PER_PAGE' => [5, 200],
         ];
         foreach ($ints as $key => [$min, $max]) {
             $manager->saveSetting($key, (string)max($min, min($max, (int)($_POST[$key] ?? $min))));
@@ -304,6 +349,103 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualReport): void
 {
     $tdate = isset($_GET['tdate']) ? max(0, (int)$_GET['tdate']) : (int)rcs_cfg('RCS_BASE_DAYS', '30');
+    $cq = trim((string)($_GET['cq'] ?? ''));
+    $cstatus = (string)($_GET['cstatus'] ?? 'all');
+    if (!in_array($cstatus, ['all', 'uncontacted', 'contacted', 'opted_out'], true)) $cstatus = 'all';
+    $perPage = zca_per_page($manager);
+
+    $online = [];
+    if (rcs_cfg('RCS_CHECK_SESSIONS', 'false') === 'true') {
+        $who = $db->Execute("SELECT customer_id FROM " . TABLE_WHOS_ONLINE
+            . " WHERE time_last_click > " . (time() - 1200));
+        while (!$who->EOF) { $online[(int)$who->fields['customer_id']] = true; $who->MoveNext(); }
+    }
+    // One row per cart (customer), most recent cart first. Search and
+    // the contacted/opted-out filter run over these rows; only the
+    // page being shown loads basket items and order matching.
+    $since = date('Ymd', time() - $tdate * 86400);
+    $where = "cb.customers_basket_date_added >= '" . $since . "'";
+    if ($cq !== '') {
+        $like = "'%" . zen_db_input($cq) . "%'";
+        $where .= " AND (CONCAT(cus.customers_firstname, ' ', cus.customers_lastname) LIKE $like"
+            . " OR cus.customers_email_address LIKE $like"
+            . " OR cus.customers_telephone LIKE $like"
+            . " OR EXISTS (SELECT 1 FROM " . TABLE_CUSTOMERS_BASKET . " cb2"
+            . " JOIN " . TABLE_PRODUCTS . " p ON p.products_id = cb2.products_id"
+            . " LEFT JOIN " . TABLE_PRODUCTS_DESCRIPTION . " pd"
+            . " ON pd.products_id = p.products_id AND pd.language_id = " . (int)$_SESSION['languages_id']
+            . " WHERE cb2.customers_id = cb.customers_id"
+            . " AND (pd.products_name LIKE $like OR p.products_model LIKE $like)))";
+    }
+    $meta = $db->Execute("SELECT cb.customers_id,
+            MAX(cb.customers_basket_date_added) AS basket_date,
+            cus.customers_firstname, cus.customers_lastname,
+            cus.customers_telephone, cus.customers_email_address, sc.datemodified
+        FROM " . TABLE_CUSTOMERS_BASKET . " cb
+        LEFT JOIN " . TABLE_CUSTOMERS . " cus ON cus.customers_id=cb.customers_id
+        LEFT JOIN " . TABLE_SCART . " sc ON sc.customers_id=cb.customers_id
+        WHERE " . $where . "
+        GROUP BY cb.customers_id
+        ORDER BY basket_date DESC, cb.customers_id DESC");
+    // Sent quotes count as contacted (zenX Quote-to-Order), matched by
+    // account or email, when the quote was sent on/after the cart date.
+    $quoteSentMap = $manager->quoteSentMap();
+    $optoutSets = $manager->optoutSets();
+    $allCarts = [];
+    $statusCounts = ['all' => 0, 'uncontacted' => 0, 'contacted' => 0, 'opted_out' => 0];
+    while (!$meta->EOF) {
+        $f = $meta->fields;
+        $cid = (int)$f['customers_id'];
+        $meta->MoveNext();
+        if (isset($online[$cid])) continue;
+        $emailAddr = trim((string)$f['customers_email_address']);
+        $basketDate = (string)$f['basket_date'];
+        $contacted = false;
+        $sentDate = '';
+        if (!empty($f['datemodified'])
+            && (time() - (int)rcs_cfg('RCS_EMAIL_TTL', '90') * 86400) <= strtotime((string)$f['datemodified'])) {
+            $contacted = true;
+            $sentDate = (string)$f['datemodified'];
+        }
+        $sentQuoteDate = $quoteSentMap['c:' . $cid] ?? ($quoteSentMap['e:' . strtolower($emailAddr)] ?? '');
+        if ($sentQuoteDate !== '' && strcmp($sentQuoteDate, $basketDate) >= 0
+            && (time() - (int)rcs_cfg('RCS_EMAIL_TTL', '90') * 86400) <= strtotime($sentQuoteDate)
+            && strcmp($sentQuoteDate, $sentDate) > 0) {
+            $contacted = true;
+            $sentDate = $sentQuoteDate;
+        }
+        $optedOut = isset($optoutSets['ids'][$cid])
+            || isset($optoutSets['emails'][strtolower($emailAddr)]);
+        $statusCounts['all']++;
+        $statusCounts[$optedOut ? 'opted_out' : ($contacted ? 'contacted' : 'uncontacted')]++;
+        if ($cstatus === 'opted_out' && !$optedOut) continue;
+        if ($cstatus === 'contacted' && ($optedOut || !$contacted)) continue;
+        if ($cstatus === 'uncontacted' && ($optedOut || $contacted)) continue;
+        $allCarts[] = ['fields' => $f, 'contacted' => $contacted,
+            'sentDate' => $sentDate, 'optedOut' => $optedOut, 'items' => []];
+    }
+    $totalCarts = count($allCarts);
+    $cpage = min(max(1, (int)($_GET['cpage'] ?? 1)),
+        max(1, (int)ceil($totalCarts / $perPage)));
+    $pageCarts = array_slice($allCarts, ($cpage - 1) * $perPage, $perPage);
+    $customers = [];
+    foreach ($pageCarts as $cart) $customers[(int)$cart['fields']['customers_id']] = $cart;
+    if ($customers !== []) {
+        $basket = $db->Execute("SELECT cb.customers_id, cb.products_id, cb.customers_basket_quantity,
+                cb.customers_basket_date_added
+            FROM " . TABLE_CUSTOMERS_BASKET . " cb
+            WHERE cb.customers_id IN (" . implode(',', array_keys($customers)) . ")
+              AND cb.customers_basket_date_added >= '" . $since . "'
+            ORDER BY cb.customers_basket_date_added DESC");
+        while (!$basket->EOF) {
+            $customers[(int)$basket->fields['customers_id']]['items'][] = $basket->fields;
+            $basket->MoveNext();
+        }
+    }
+    $cartParams = ['tab' => 'carts', 'tdate' => $tdate];
+    if ($cq !== '') $cartParams['cq'] = $cq;
+    if ($cstatus !== 'all') $cartParams['cstatus'] = $cstatus;
+    if (isset($_GET['per_page'])) $cartParams['per_page'] = $perPage;
     ?>
     <div class="zca-toolbar">
     <form method="get" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT); ?>" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
@@ -312,16 +454,27 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
       <div><label><?php echo DAYS_FIELD_PREFIX; ?></label>
       <input class="form-control" type="number" name="tdate" value="<?php echo $tdate; ?>" size="4" style="width:90px;text-align:right"></div>
       <div><?php echo DAYS_FIELD_POSTFIX; ?></div>
+      <div class="zca-grow"><label for="zcaCartSearch">Search carts</label>
+      <input type="search" id="zcaCartSearch" name="cq" value="<?php echo $e($cq); ?>" class="form-control" placeholder="Customer, email, phone or product"></div>
+      <div><label for="zcaCartStatus">Status</label>
+      <select id="zcaCartStatus" name="cstatus" class="form-control">
+        <?php foreach (['all' => 'All carts', 'uncontacted' => 'Uncontacted', 'contacted' => 'Contacted', 'opted_out' => 'Opted out'] as $v => $label) { ?>
+        <option value="<?php echo $v; ?>"<?php echo $cstatus === $v ? ' selected' : ''; ?>><?php echo $label; ?> (<?php echo (int)$statusCounts[$v]; ?>)</option>
+        <?php } ?>
+      </select></div>
+      <div><label for="zcaCartPer">Per page</label>
+      <select id="zcaCartPer" name="per_page" class="form-control"><?php echo zca_per_options($manager, $perPage); ?></select></div>
       <button type="submit" class="btn btn-default"><?php echo DAYS_FIELD_BUTTON; ?></button>
+      <?php if ($cq !== '' || $cstatus !== 'all') { ?>
+      <a class="btn btn-default" href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=carts&tdate=' . $tdate); ?>">Clear</a>
+      <?php } ?>
     </form>
-    <div class="zca-grow"><label for="zcaCartSearch">Search carts</label>
-    <input type="search" id="zcaCartSearch" class="form-control" placeholder="Customer, email, phone or product"></div>
     </div>
     <div class="zca-chips">
-      <span class="zca-chip">Uncontacted — safe carts pre-checked</span>
-      <span class="zca-chip zca-c-contacted">Contacted</span>
+      <span class="zca-chip">Uncontacted (<?php echo (int)$statusCounts['uncontacted']; ?>) — safe carts pre-checked</span>
+      <span class="zca-chip zca-c-contacted">Contacted (<?php echo (int)$statusCounts['contacted']; ?>)</span>
       <span class="zca-chip zca-c-matched">Matched order</span>
-      <span class="zca-chip">Opted out — cannot be checked</span>
+      <span class="zca-chip">Opted out (<?php echo (int)$statusCounts['opted_out']; ?>) — cannot be checked</span>
     </div>
     <?php
     if ($manualReport !== null) {
@@ -346,36 +499,11 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
         return;
     }
 
-    $online = [];
-    if (rcs_cfg('RCS_CHECK_SESSIONS', 'false') === 'true') {
-        $who = $db->Execute("SELECT customer_id FROM " . TABLE_WHOS_ONLINE
-            . " WHERE time_last_click > " . (time() - 1200));
-        while (!$who->EOF) { $online[(int)$who->fields['customer_id']] = true; $who->MoveNext(); }
-    }
-    $since = date('Ymd', time() - $tdate * 86400);
-    $basket = $db->Execute("SELECT cb.customers_id, cb.products_id, cb.customers_basket_quantity,
-            cb.customers_basket_date_added, cus.customers_firstname, cus.customers_lastname,
-            cus.customers_telephone, cus.customers_email_address, sc.datemodified
-        FROM " . TABLE_CUSTOMERS_BASKET . " cb
-        LEFT JOIN " . TABLE_CUSTOMERS . " cus ON cus.customers_id=cb.customers_id
-        LEFT JOIN " . TABLE_SCART . " sc ON sc.customers_id=cb.customers_id
-        WHERE cb.customers_basket_date_added >= '" . $since . "'
-        ORDER BY cb.customers_id ASC, cb.customers_basket_date_added DESC");
-    $customers = [];
-    while (!$basket->EOF) {
-        $cid = (int)$basket->fields['customers_id'];
-        if (!isset($customers[$cid])) {
-            $customers[$cid] = ['fields' => $basket->fields, 'items' => []];
-        }
-        $customers[$cid]['items'][] = $basket->fields;
-        $basket->MoveNext();
-    }
-
     $grandTotal = 0.0;
     $shown = 0;
-    // Sent quotes count as contacted (zenX Quote-to-Order), matched by
-    // account or email, when the quote was sent on/after the cart date.
-    $quoteSentMap = $manager->quoteSentMap();
+    echo zca_pager($cartParams, 'cpage', $cpage, $totalCarts, $perPage);
+    echo '<p class="hint">Most recent carts first. The email below goes to the '
+        . 'checked customers on this page.</p>';
     ?>
     <form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=carts'); ?>">
     <?php echo $tokenField; ?>
@@ -390,26 +518,13 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
       </tr></thead><tbody>
     <?php
     foreach ($customers as $cid => $cust) {
-        if (isset($online[$cid])) continue;
         $f = $cust['fields'];
         $name = trim((string)$f['customers_firstname'] . ' ' . (string)$f['customers_lastname']);
         $emailAddr = trim((string)$f['customers_email_address']);
-        $basketDate = (string)$cust['items'][0]['customers_basket_date_added'];
-        $contacted = false;
-        $sentDate = '';
-        if (!empty($f['datemodified'])
-            && (time() - (int)rcs_cfg('RCS_EMAIL_TTL', '90') * 86400) <= strtotime((string)$f['datemodified'])) {
-            $contacted = true;
-            $sentDate = (string)$f['datemodified'];
-        }
-        $sentQuoteDate = $quoteSentMap['c:' . $cid] ?? ($quoteSentMap['e:' . strtolower($emailAddr)] ?? '');
-        if ($sentQuoteDate !== '' && strcmp($sentQuoteDate, $basketDate) >= 0
-            && (time() - (int)rcs_cfg('RCS_EMAIL_TTL', '90') * 86400) <= strtotime($sentQuoteDate)
-            && strcmp($sentQuoteDate, $sentDate) > 0) {
-            $contacted = true;
-            $sentDate = $sentQuoteDate;
-        }
-        $optedOut = $manager->isOptedOut($cid, $emailAddr);
+        $basketDate = (string)$f['basket_date'];
+        $contacted = $cust['contacted'];
+        $sentDate = $cust['sentDate'];
+        $optedOut = $cust['optedOut'];
         $checked = !$contacted && !$optedOut;
         $statusClass = $contacted ? 'zenx-rcs-contacted' : 'zenx-rcs-uncontacted';
         $statusText = '';
@@ -529,11 +644,13 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
         <?php
     }
     if ($shown === 0) {
-        echo '<tr><td colspan="8">No carts in the last ' . $tdate . ' days.</td></tr>';
+        echo '<tr><td colspan="8">No carts match in the last ' . $tdate . ' days'
+            . ($cq !== '' || $cstatus !== 'all' ? ' with that search/filter' : '') . '.</td></tr>';
     }
     ?>
-      <tr><td align="right" colspan="8"><hr><b><?php echo TABLE_GRAND_TOTAL; ?></b><?php echo $currencies->format($grandTotal); ?></td></tr>
+      <tr><td align="right" colspan="8"><hr><b><?php echo TABLE_GRAND_TOTAL; ?> (this page) </b><?php echo $currencies->format($grandTotal); ?></td></tr>
       </tbody></table>
+    <?php echo zca_pager($cartParams, 'cpage', $cpage, $totalCarts, $perPage); ?>
 
     <div class="card">
       <h3><?php echo PSMSG; ?></h3>
@@ -573,11 +690,13 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
 }
 
 /** Results tab: original recovered-sales report. */
-function rcs_render_results($db, $currencies, $e): void
+function rcs_render_results($manager, $db, $currencies, $e): void
 {
     $tdate = isset($_GET['tdate']) ? max(0, (int)$_GET['tdate'])
         : (int)(rcs_cfg('RCS_REPORT_DAYS') !== '' ? rcs_cfg('RCS_REPORT_DAYS') : rcs_cfg('RCS_BASE_DAYS', '30'));
     $ndate = date('Ymd', strtotime('-' . $tdate . ' days'));
+    $rq = trim((string)($_GET['rq'] ?? ''));
+    $perPage = zca_per_page($manager);
     ?>
     <div class="zca-toolbar">
     <form method="get" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT); ?>" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
@@ -586,7 +705,14 @@ function rcs_render_results($db, $currencies, $e): void
       <div><label><?php echo DAYS_FIELD_PREFIX; ?></label>
       <input class="form-control" type="number" name="tdate" value="<?php echo $tdate; ?>" size="4" style="width:90px;text-align:right"></div>
       <div><?php echo DAYS_FIELD_POSTFIX; ?></div>
+      <div class="zca-grow"><label for="zcaResultsSearch">Search recovered</label>
+      <input type="search" id="zcaResultsSearch" name="rq" value="<?php echo $e($rq); ?>" class="form-control" placeholder="Customer, email or order #"></div>
+      <div><label for="zcaResultsPer">Per page</label>
+      <select id="zcaResultsPer" name="per_page" class="form-control"><?php echo zca_per_options($manager, $perPage); ?></select></div>
       <button type="submit" class="btn btn-default"><?php echo DAYS_FIELD_BUTTON; ?></button>
+      <?php if ($rq !== '') { ?>
+      <a class="btn btn-default" href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=results&tdate=' . $tdate); ?>">Clear</a>
+      <?php } ?>
     </form>
     </div>
     <?php
@@ -616,11 +742,33 @@ function rcs_render_results($db, $currencies, $e): void
         $scart->MoveNext();
     }
     ?>
+    <?php
+    // Totals above the list are for the whole window; the list itself
+    // searches and pages through every recovered sale in it.
+    $recoveredTotal = count($recovered);
+    if ($rq !== '') {
+        $needle = strtolower($rq);
+        $recovered = array_values(array_filter($recovered, static function ($row) use ($needle) {
+            return strpos(strtolower(trim((string)$row['customers_firstname'] . ' '
+                . (string)$row['customers_lastname'])), $needle) !== false
+                || strpos(strtolower((string)$row['customers_email_address']), $needle) !== false
+                || (string)(int)$row['orders_id'] === $needle;
+        }));
+    }
+    $totalRecoveredRows = count($recovered);
+    $rpage = min(max(1, (int)($_GET['rpage'] ?? 1)),
+        max(1, (int)ceil($totalRecoveredRows / $perPage)));
+    $recoveredPage = array_slice($recovered, ($rpage - 1) * $perPage, $perPage);
+    $resultParams = ['tab' => 'results', 'tdate' => $tdate];
+    if ($rq !== '') $resultParams['rq'] = $rq;
+    if (isset($_GET['per_page'])) $resultParams['per_page'] = $perPage;
+    ?>
     <div class="grid">
       <div class="card"><div class="zca-stat"><?php echo $examined; ?></div><b><?php echo TOTAL_RECORDS; ?></b></div>
-      <div class="card"><div class="zca-stat"><?php echo count($recovered); ?></div><b><?php echo TOTAL_SALES; ?></b><?php echo TOTAL_SALES_EXPLANATION; ?></div>
-      <div class="card"><div class="zca-stat"><?php echo $examined ? zen_round((count($recovered) / $examined) * 100, 2) : 0; ?>%</div><b><?php echo TOTAL_RECOVERED; ?></b> <?php echo $currencies->format(zen_round($totalRecovered, 2)); ?></div>
+      <div class="card"><div class="zca-stat"><?php echo $recoveredTotal; ?></div><b><?php echo TOTAL_SALES; ?></b><?php echo TOTAL_SALES_EXPLANATION; ?></div>
+      <div class="card"><div class="zca-stat"><?php echo $examined ? zen_round(($recoveredTotal / $examined) * 100, 2) : 0; ?>%</div><b><?php echo TOTAL_RECOVERED; ?></b> <?php echo $currencies->format(zen_round($totalRecovered, 2)); ?></div>
     </div>
+    <?php echo zca_pager($resultParams, 'rpage', $rpage, $totalRecoveredRows, $perPage); ?>
     <table class="table table-striped"><thead><tr>
       <th><?php echo TABLE_HEADING_SCART_ID; ?></th>
       <th><?php echo TABLE_HEADING_SCART_ADD_DATE; ?></th>
@@ -630,7 +778,10 @@ function rcs_render_results($db, $currencies, $e): void
       <th><?php echo TABLE_HEADING_ORDER_STATUS; ?></th>
       <th><?php echo TABLE_HEADING_ORDER_AMOUNT; ?></th>
     </tr></thead><tbody>
-    <?php foreach ($recovered as $row) { ?>
+    <?php if ($recoveredPage === []) { ?>
+      <tr><td colspan="7">No recovered sales match in this window.</td></tr>
+    <?php } ?>
+    <?php foreach ($recoveredPage as $row) { ?>
       <tr>
         <td align="right"><?php echo (int)$row['scartid']; ?></td>
         <td align="center"><?php echo $e(rcs_date_short($row['dateadded'])); ?></td>
@@ -643,8 +794,9 @@ function rcs_render_results($db, $currencies, $e): void
       </tr>
     <?php } ?>
     </tbody></table>
+    <?php echo zca_pager($resultParams, 'rpage', $rpage, $totalRecoveredRows, $perPage); ?>
     <p align="right"><b><?php echo TOTAL_RECOVERED; ?>&nbsp;<?php
-        echo $examined ? zen_round((count($recovered) / $examined) * 100, 2) : 0; ?>%&nbsp;&nbsp;<?php
+        echo $examined ? zen_round(($recoveredTotal / $examined) * 100, 2) : 0; ?>%&nbsp;&nbsp;<?php
         echo $currencies->format(zen_round($totalRecovered, 2)); ?></b></p>
     <?php
 }
@@ -654,8 +806,57 @@ $approved = $manager->isApproved();
 $enabled = $s['ENABLED'] === '1';
 $coupon = $manager->couponStatus();
 $dryCurrent = (string)$s['LAST_DRY_RUN_HASH'] !== '' && hash_equals((string)$s['LAST_DRY_RUN_HASH'], $manager->settingsHash($s));
-$optouts = $manager->optouts();
-$history = $manager->history(50);
+$perPage = zca_per_page($manager);
+// Send history + opt-outs: one page at a time, searchable. Auto-cleanup
+// of old history (above) and automatic sending on/off are unchanged.
+$hq = trim((string)($_GET['hq'] ?? ''));
+$hstatus = trim((string)($_GET['hstatus'] ?? ''));
+$hfrom = zca_valid_date($_GET['hfrom'] ?? '');
+$hto = zca_valid_date($_GET['hto'] ?? '');
+$historyTotal = $manager->historyPage(['q' => $hq, 'status' => $hstatus,
+    'from' => $hfrom, 'to' => $hto, 'per' => 1])['total'];
+$hpage = min(max(1, (int)($_GET['hpage'] ?? 1)),
+    max(1, (int)ceil($historyTotal / $perPage)));
+$history = $manager->historyPage(['q' => $hq, 'status' => $hstatus,
+    'from' => $hfrom, 'to' => $hto, 'per' => $perPage,
+    'offset' => ($hpage - 1) * $perPage])['rows'];
+$historyParams = ['tab' => 'auto'];
+if ($hq !== '') $historyParams['hq'] = $hq;
+if ($hstatus !== '') $historyParams['hstatus'] = $hstatus;
+if ($hfrom !== '') $historyParams['hfrom'] = $hfrom;
+if ($hto !== '') $historyParams['hto'] = $hto;
+if (isset($_GET['per_page'])) $historyParams['per_page'] = $perPage;
+$oq = trim((string)($_GET['oq'] ?? ''));
+$optoutTotal = $manager->optoutsPage(['q' => $oq, 'per' => 1])['total'];
+$opage = min(max(1, (int)($_GET['opage'] ?? 1)),
+    max(1, (int)ceil($optoutTotal / $perPage)));
+$optouts = $manager->optoutsPage(['q' => $oq, 'per' => $perPage,
+    'offset' => ($opage - 1) * $perPage])['rows'];
+$optoutParams = ['tab' => 'auto'];
+if ($oq !== '') $optoutParams['oq'] = $oq;
+if (isset($_GET['per_page'])) $optoutParams['per_page'] = $perPage;
+$historyCountAll = $manager->historyCount();
+$optoutCountAll = $manager->optoutCount();
+// Which Automatic Reminders sub-panel opens (pager/search returns land
+// back on their own panel instead of Overview).
+$autoPanel = 'zca-auto-overview';
+if (isset($_GET['hpage']) || $hq !== '' || $hstatus !== '' || $hfrom !== '' || $hto !== '') {
+    $autoPanel = 'zca-auto-history';
+} elseif (isset($_GET['opage']) || $oq !== '') {
+    $autoPanel = 'zca-auto-optouts';
+}
+// Tab counts: carts in the working window, results records in theirs.
+$cartWindowDays = isset($_GET['tdate']) && $tab === 'carts'
+    ? max(0, (int)$_GET['tdate']) : (int)rcs_cfg('RCS_BASE_DAYS', '30');
+$rc = $db->Execute("SELECT COUNT(DISTINCT customers_id) AS c FROM " . TABLE_CUSTOMERS_BASKET
+    . " WHERE customers_basket_date_added >= '" . date('Ymd', time() - $cartWindowDays * 86400) . "'");
+$cartsCount = $rc->EOF ? 0 : (int)$rc->fields['c'];
+$resultWindowDays = isset($_GET['tdate']) && $tab === 'results'
+    ? max(0, (int)$_GET['tdate'])
+    : (int)(rcs_cfg('RCS_REPORT_DAYS') !== '' ? rcs_cfg('RCS_REPORT_DAYS') : rcs_cfg('RCS_BASE_DAYS', '30'));
+$rc = $db->Execute("SELECT COUNT(*) AS c FROM " . TABLE_SCART
+    . " WHERE dateadded >= '" . date('Ymd', strtotime('-' . $resultWindowDays . ' days')) . "'");
+$resultsCount = $rc->EOF ? 0 : (int)$rc->fields['c'];
 $activeCoupons = $manager->activeCoupons();
 ?>
 <!doctype html>
@@ -671,6 +872,9 @@ body.zenx-admin-skin.zenx-dark .zenx-ac h1{color:#fff}
 body.zenx-admin-skin.zenx-dark .zenx-ac .card{background:#1e242e;border-color:#333c48;color:#dde3ea}
 .zenx-ac .card h3{margin-top:0}.zenx-ac label{display:block;margin:10px 0 4px;font-weight:600}
 .zenx-ac label.check{margin:12px 0}.zenx-ac .hint{font-size:12px;opacity:.75;margin:2px 0 8px}
+.zca-pager{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.75rem 0}
+.zca-pager a{padding:.35rem .7rem;border:1px solid #b9c9da;border-radius:.5rem;text-decoration:none}
+body.zenx-admin-skin.zenx-dark .zca-pager a{border-color:#4a6a8a}
 .zenx-ac .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0 18px}
 .zenx-ac .form-control{width:100%;max-width:520px}
 body.zenx-admin-skin.zenx-dark .zenx-ac .form-control{background:#232b36;color:#dde3ea;border-color:#3a4452}
@@ -768,9 +972,9 @@ reminder sequence, and recovered-sales results — one tool. Guests have no save
 email, so they are not covered. Opted-out customers are skipped by both manual
 and automatic sends.</p>
 <nav class="zenx-rcs-tabs">
-<a href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=carts'); ?>"<?php echo $tab === 'carts' ? ' class="active"' : ''; ?>>Carts</a>
+<a href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=carts'); ?>"<?php echo $tab === 'carts' ? ' class="active"' : ''; ?>>Carts (<?php echo (int)$cartsCount; ?>)</a>
 <a href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>"<?php echo $tab === 'auto' ? ' class="active"' : ''; ?>>Automatic Reminders<?php echo $enabled && $approved ? ' (ON)' : ' (OFF)'; ?></a>
-<a href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=results'); ?>"<?php echo $tab === 'results' ? ' class="active"' : ''; ?>>Results</a>
+<a href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=results'); ?>"<?php echo $tab === 'results' ? ' class="active"' : ''; ?>>Results (<?php echo (int)$resultsCount; ?>)</a>
 </nav>
 
 <?php if ($tab === 'carts') { rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualReport); } ?>
@@ -787,13 +991,14 @@ Coupon: <?php echo $e($coupon['message']); ?>
 (<?php echo $e($s['LAST_DRY_RUN_COUNT']); ?> recipient(s))<?php echo $dryCurrent ? ' — matches current settings.' : ' — settings changed since; dry-run again.'; ?><?php } ?>
 </div>
 <nav class="zca-subtabs">
-<button type="button" class="zca-subtab active" data-panel="zca-auto-overview">Overview &amp; sending</button>
-<button type="button" class="zca-subtab" data-panel="zca-auto-settings">Settings</button>
-<button type="button" class="zca-subtab" data-panel="zca-auto-test">Test email</button>
-<button type="button" class="zca-subtab" data-panel="zca-auto-optouts">Opt-outs</button>
-<button type="button" class="zca-subtab" data-panel="zca-auto-history">Send history</button>
+<?php foreach (['zca-auto-overview' => 'Overview &amp; sending',
+    'zca-auto-settings' => 'Settings', 'zca-auto-test' => 'Test email',
+    'zca-auto-optouts' => 'Opt-outs (' . (int)$optoutCountAll . ')',
+    'zca-auto-history' => 'Send history (' . (int)$historyCountAll . ')'] as $panelId => $panelLabel) { ?>
+<button type="button" class="zca-subtab<?php echo $autoPanel === $panelId ? ' active' : ''; ?>" data-panel="<?php echo $panelId; ?>"><?php echo $panelLabel; ?></button>
+<?php } ?>
 </nav>
-<div class="zca-panel active" id="zca-auto-overview">
+<div class="zca-panel<?php echo $autoPanel === 'zca-auto-overview' ? ' active' : ''; ?>" id="zca-auto-overview">
 <div class="steps">
 <span class="step done">1. Set up below</span>
 <span class="step<?php echo $dryCurrent ? ' done' : ''; ?>">2. Dry run &amp; review recipients</span>
@@ -883,6 +1088,8 @@ Send to the currently eligible recipients right now (only works when enabled + a
 <div class="zca-help">Hourly cron sends once a day at/after this time.</div></div></div>
 <div class="zca-row" data-search=""><div><label>Auto-delete send history older than (days)</label></div><div><input class="form-control" type="number" min="0" max="3650" name="HISTORY_RETENTION_DAYS" value="<?php echo $e($s['HISTORY_RETENTION_DAYS']); ?>">
 <div class="zca-help">Deletes old send-history/email-log rows only — never carts or opt-outs. 0 = off. Runs on this page and hourly cron.<?php if (($s['LAST_CLEANUP_AT'] ?? '') !== '') { ?> Last cleanup: <?php echo $e($s['LAST_CLEANUP_AT']); ?>, deleted <?php echo $e($s['LAST_CLEANUP_COUNT']); ?> row(s).<?php } ?></div></div></div>
+<div class="zca-row" data-search=""><div><label>Admin list rows per page</label></div><div><input class="form-control" type="number" min="5" max="200" name="LIST_PER_PAGE" value="<?php echo $e($s['LIST_PER_PAGE'] ?? '25'); ?>">
+<div class="zca-help">Carts, send history, opt-outs and results per page; every list pages through all rows. Default: 25. Display only — changing it does not affect sending or approval.</div></div></div>
 <div class="zca-row" data-search=""><div><label>Timezone</label></div><div><input class="form-control" type="text" name="TIMEZONE" value="<?php echo $e($s['TIMEZONE']); ?>" placeholder="Blank = store timezone">
 <div class="zca-help">Default: blank, which uses the store timezone. Set e.g. America/New_York only to override it.</div></div></div>
 <div class="zca-row" data-search=""><div><label>Manual email default subject</label></div><div><input class="form-control" type="text" name="MANUAL_SUBJECT" value="<?php echo $e($s['MANUAL_SUBJECT'] ?? ''); ?>" placeholder="Blank = Inquiry from {store_name}">
@@ -931,7 +1138,7 @@ Include coupon</label></div></div>
 </form></div>
 
 </div>
-<div class="zca-panel" id="zca-auto-optouts">
+<div class="zca-panel<?php echo $autoPanel === 'zca-auto-optouts' ? ' active' : ''; ?>" id="zca-auto-optouts">
 <div class="card"><h3>Opt-outs</h3>
 <form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>">
 <?php echo $tokenField; ?><input type="hidden" name="ac_action" value="optout_add">
@@ -939,7 +1146,17 @@ Include coupon</label></div></div>
 <input class="form-control" type="email" name="optout_email"></div>
 <div><label>Customer ID (optional)</label><input class="form-control" type="number" name="optout_customer" value="0"></div></div>
 <button type="submit" class="btn btn-default" style="margin-top:10px">Add opt-out</button></form>
-<?php if ($optouts === []) { ?><p style="margin-top:12px">No opt-outs recorded.</p><?php } else { ?>
+<form method="get" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT); ?>" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:14px">
+<input type="hidden" name="cmd" value="zenx_cart_abandonment"><input type="hidden" name="tab" value="auto">
+<div class="zca-grow"><label for="zcaOptoutSearch">Search opt-outs</label>
+<input type="search" id="zcaOptoutSearch" name="oq" value="<?php echo $e($oq); ?>" class="form-control" placeholder="Email, source or customer #"></div>
+<div><label for="zcaOptoutPer">Per page</label>
+<select id="zcaOptoutPer" name="per_page" class="form-control"><?php echo zca_per_options($manager, $perPage); ?></select></div>
+<button type="submit" class="btn btn-default">Search</button>
+<?php if ($oq !== '') { ?><a class="btn btn-default" href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>#zca-auto-optouts">Clear</a><?php } ?>
+</form>
+<?php echo zca_pager($optoutParams, 'opage', $opage, $optoutTotal, $perPage, '#zca-auto-optouts'); ?>
+<?php if ($optouts === []) { ?><p style="margin-top:12px"><?php echo $oq !== '' ? 'No opt-outs match that search.' : 'No opt-outs recorded.'; ?></p><?php } else { ?>
 <table class="table table-striped"><thead><tr><th>Email</th><th>Customer</th><th>Source</th><th>Date</th><th></th></tr></thead><tbody>
 <?php foreach ($optouts as $o) { ?><tr><td><?php echo $e($o['email_address']); ?></td>
 <td><?php echo (int)$o['customers_id'] ?: '—'; ?></td><td><span class="badge"><?php echo $e($o['source']); ?></span></td><td><?php echo $e($o['date_added']); ?></td>
@@ -947,22 +1164,46 @@ Include coupon</label></div></div>
 <input type="hidden" name="ac_action" value="optout_remove">
 <input type="hidden" name="optout_email" value="<?php echo $e($o['email_address']); ?>">
 <button type="submit" class="btn btn-xs btn-default">Remove</button></form></td></tr><?php } ?>
-</tbody></table><?php } ?></div>
+</tbody></table>
+<?php echo zca_pager($optoutParams, 'opage', $opage, $optoutTotal, $perPage, '#zca-auto-optouts'); ?>
+<?php } ?></div>
 
 </div>
-<div class="zca-panel" id="zca-auto-history">
-<div class="card"><h3>Send history</h3>
-<?php if ($history === []) { ?><p>No sends recorded yet.</p><?php } else { ?>
+<div class="zca-panel<?php echo $autoPanel === 'zca-auto-history' ? ' active' : ''; ?>" id="zca-auto-history">
+<div class="card"><h3>Send history (<?php echo (int)$historyCountAll; ?>)</h3>
+<form method="get" action="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT); ?>" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+<input type="hidden" name="cmd" value="zenx_cart_abandonment"><input type="hidden" name="tab" value="auto">
+<div class="zca-grow"><label for="zcaHistorySearch">Search history</label>
+<input type="search" id="zcaHistorySearch" name="hq" value="<?php echo $e($hq); ?>" class="form-control" placeholder="Email, detail or customer #"></div>
+<div><label for="zcaHistoryStatus">Status</label>
+<select id="zcaHistoryStatus" name="hstatus" class="form-control">
+<option value="">All statuses</option>
+<?php foreach (['sent', 'manual', 'test', 'automatic', 'failed', 'skipped'] as $st) { ?>
+<option value="<?php echo $st; ?>"<?php echo $hstatus === $st ? ' selected' : ''; ?>><?php echo ucfirst($st); ?></option>
+<?php } ?></select></div>
+<div><label for="zcaHistoryFrom">From</label>
+<input type="date" id="zcaHistoryFrom" name="hfrom" value="<?php echo $e($hfrom); ?>" class="form-control"></div>
+<div><label for="zcaHistoryTo">to</label>
+<input type="date" id="zcaHistoryTo" name="hto" value="<?php echo $e($hto); ?>" class="form-control"></div>
+<div><label for="zcaHistoryPer">Per page</label>
+<select id="zcaHistoryPer" name="per_page" class="form-control"><?php echo zca_per_options($manager, $perPage); ?></select></div>
+<button type="submit" class="btn btn-default">Search</button>
+<?php if ($hq !== '' || $hstatus !== '' || $hfrom !== '' || $hto !== '') { ?><a class="btn btn-default" href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>#zca-auto-history">Clear</a><?php } ?>
+</form>
+<?php echo zca_pager($historyParams, 'hpage', $hpage, $historyTotal, $perPage, '#zca-auto-history'); ?>
+<?php if ($history === []) { ?><p><?php echo $hq !== '' || $hstatus !== '' || $hfrom !== '' || $hto !== '' ? 'No sends match that search.' : 'No sends recorded yet.'; ?></p><?php } else { ?>
 <table class="table table-striped"><thead><tr><th>Date</th><th>Customer</th><th>Email</th><th>Step</th><th>Coupon</th><th>Status</th><th>Detail</th></tr></thead><tbody>
 <?php foreach ($history as $h) { ?><tr><td><?php echo $e($h['date_added']); ?></td>
 <td><?php echo (int)$h['customers_id'] ?: '—'; ?></td><td><?php echo $e($h['email_address']); ?></td>
 <td><?php echo (int)$h['step']; ?></td><td><?php echo $e($h['coupon_code']); ?></td>
 <td><span class="badge<?php echo in_array($h['status'], ['sent','manual','test','automatic'], true) ? ' zca-good' : ($h['status'] === 'failed' ? ' zca-bad' : ' zca-warn'); ?>"><?php echo $e($h['status']); ?></span></td><td><?php echo $e($h['detail']); ?></td></tr><?php } ?>
-</tbody></table><?php } ?></div>
+</tbody></table>
+<?php echo zca_pager($historyParams, 'hpage', $hpage, $historyTotal, $perPage, '#zca-auto-history'); ?>
+<?php } ?></div>
 </div>
 
 <?php } ?>
-<?php if ($tab === 'results') { rcs_render_results($db, $currencies, $e); } ?>
+<?php if ($tab === 'results') { rcs_render_results($manager, $db, $currencies, $e); } ?>
 </div>
 <script>
 (function(){

@@ -76,6 +76,22 @@ A customer who has already been **sent a quote** (zenX Quote-to-Order, matched b
 
 Automatic reminders are now multipart/alternative: branded HTML part (store header with logo, navy product table, cart button) plus the exact merchant plain-text template as the text part. Manual cart email branded the same way; dry-run preview shows the HTML. Direct mail() (including admin test send) now respects SEND_EMAILS. The email format is part of the approval hash, so automatic sending pauses until a fresh dry run is reviewed and approved. Update the cron path to v1.0.11.
 
+## v1.0.14 (2026-12-30)
+
+Admin list pagination: **Carts** opens most-recent-first with server
+search (customer / email / phone / product), an
+Uncontacted / Contacted / Opted-out filter with counts, and paging by
+cart (the manual email goes to checked customers on the page shown).
+**Send history** and **Opt-outs** search, filter (history status +
+date range) and page instead of the old 50/200-row caps. **Results**
+searches and pages recovered sales; window totals are unchanged.
+Counts on the Carts/Results tabs and the Opt-outs/Send-history
+sub-tabs. New **Admin list rows per page** setting (default 25;
+10/25/50/100 in the filters) is display-only and outside the approval
+hash, so automatic sending on/off, dry-run approval and the history
+auto-cleanup are unchanged. Update the cron path to
+`zc_plugins/ZenxCartAbandonment/v1.0.14/cron/zenx_cart_abandonment_cron.php --auto`.
+
 ## v1.0.13 (2026-12-30)
 
 Hardcoded-settings audit: send timezone package default is now blank = store timezone (shops that set a timezone keep it); manual-email default subject and test-email subject prefix are settings. Automatic sending remains off until dry-run approval, unchanged.
