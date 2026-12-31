@@ -1,4 +1,4 @@
-# zenX Cart Abandonment v1.0.12
+# zenX Cart Abandonment v1.0.13
 
 Single encapsulated Zen Cart 2.0.0 through 2.2.3 plugin combining everything from
 the predecessor manual abandoned-cart tool (manual email, contacted
@@ -7,7 +7,7 @@ predecessor automatic-reminder tool (reminder sequences with dry-run approval,
 opt-outs/unsubscribe, send history, retention auto-delete, CLI cron).
 
 One admin page: Customers > zenX Cart Abandonment
-(Abandoned Carts / Automatic Reminders / Results tabs; Automatic
+(Carts / Automatic Reminders / Results tabs; Automatic
 Reminders has Overview & sending / Settings / Test email / Opt-outs /
 Send history sub-tabs, each its own page).
 Reports > zenX Cart Abandonment opens the Results tab.
@@ -61,7 +61,7 @@ Zen Cart 2.0.0-2.2.3 compatibility: installer configuration key writes/deletes w
 
 ## v1.0.9 (2026-12-23)
 
-A customer who has already been **sent a quote** (zenX Quote-to-Order, matched by account or email, sent on/after the cart date) now shows **Contacted** on the Abandoned Carts list with the quote sent date, is not pre-checked for manual email, and is skipped by automatic reminders — they have already been contacted about that cart. If they add to the cart again after the quote was sent, the cart counts as uncontacted again. The dry-run report counts these as "quote already sent". No settings or database change; upgrade via Plugin Manager, delete the old version folder, and update the cron path to `zc_plugins/ZenxCartAbandonment/v1.0.11/cron/zenx_cart_abandonment_cron.php --auto`.
+A customer who has already been **sent a quote** (zenX Quote-to-Order, matched by account or email, sent on/after the cart date) now shows **Contacted** on the Carts list with the quote sent date, is not pre-checked for manual email, and is skipped by automatic reminders — they have already been contacted about that cart. If they add to the cart again after the quote was sent, the cart counts as uncontacted again. The dry-run report counts these as "quote already sent". No settings or database change; upgrade via Plugin Manager, delete the old version folder, and update the cron path to `zc_plugins/ZenxCartAbandonment/v1.0.11/cron/zenx_cart_abandonment_cron.php --auto`.
 
 
 ## v1.0.10 (2026-12-30)
@@ -73,6 +73,6 @@ A customer who has already been **sent a quote** (zenX Quote-to-Order, matched b
 
 Automatic reminders are now multipart/alternative: branded HTML part (store header with logo, navy product table, cart button) plus the exact merchant plain-text template as the text part. Manual cart email branded the same way; dry-run preview shows the HTML. Direct mail() (including admin test send) now respects SEND_EMAILS. The email format is part of the approval hash, so automatic sending pauses until a fresh dry run is reviewed and approved. Update the cron path to v1.0.11.
 
-## v1.0.12 (2026-12-30)
+## v1.0.13 (2026-12-30)
 
 Hardcoded-settings audit: send timezone package default is now blank = store timezone (shops that set a timezone keep it); manual-email default subject and test-email subject prefix are settings. Automatic sending remains off until dry-run approval, unchanged.

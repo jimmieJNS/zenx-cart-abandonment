@@ -300,7 +300,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-/** Abandoned Carts tab: original zenX Cart Abandonment manual tool. */
+/** Carts tab: original zenX Cart Abandonment manual tool. */
 function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualReport): void
 {
     $tdate = isset($_GET['tdate']) ? max(0, (int)$_GET['tdate']) : (int)rcs_cfg('RCS_BASE_DAYS', '30');
@@ -529,7 +529,7 @@ function rcs_render_carts($manager, $db, $currencies, $e, $tokenField, $manualRe
         <?php
     }
     if ($shown === 0) {
-        echo '<tr><td colspan="8">No abandoned carts in the last ' . $tdate . ' days.</td></tr>';
+        echo '<tr><td colspan="8">No carts in the last ' . $tdate . ' days.</td></tr>';
     }
     ?>
       <tr><td align="right" colspan="8"><hr><b><?php echo TABLE_GRAND_TOTAL; ?></b><?php echo $currencies->format($grandTotal); ?></td></tr>
@@ -768,7 +768,7 @@ reminder sequence, and recovered-sales results — one tool. Guests have no save
 email, so they are not covered. Opted-out customers are skipped by both manual
 and automatic sends.</p>
 <nav class="zenx-rcs-tabs">
-<a href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=carts'); ?>"<?php echo $tab === 'carts' ? ' class="active"' : ''; ?>>Abandoned Carts</a>
+<a href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=carts'); ?>"<?php echo $tab === 'carts' ? ' class="active"' : ''; ?>>Carts</a>
 <a href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=auto'); ?>"<?php echo $tab === 'auto' ? ' class="active"' : ''; ?>>Automatic Reminders<?php echo $enabled && $approved ? ' (ON)' : ' (OFF)'; ?></a>
 <a href="<?php echo zen_href_link(FILENAME_ZENX_CART_ABANDONMENT, 'tab=results'); ?>"<?php echo $tab === 'results' ? ' class="active"' : ''; ?>>Results</a>
 </nav>

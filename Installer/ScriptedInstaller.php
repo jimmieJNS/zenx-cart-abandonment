@@ -113,21 +113,21 @@ class ScriptedInstaller extends ScriptedInstallBase
     {
         $bool = "zen_cfg_select_option(array('true', 'false'),";
         return [
-            'RCS_BASE_DAYS' => ['Look back days', '30', 'Number of days to look back from today for abandoned carts.', 10, null, null],
+            'RCS_BASE_DAYS' => ['Look back days', '30', 'Number of days to look back from today for carts.', 10, null, null],
             'RCS_REPORT_DAYS' => ['Sales Results Report days', '90', 'Number of days the sales results report takes into account. The more days the longer the SQL queries!.', 15, null, null],
             'RCS_EMAIL_TTL' => ['Contacted History Limit', '90', 'Number of days to give for Contacted emails before they no longer show as being sent', 20, null, null],
             'RCS_EMAIL_FRIENDLY' => ['Personalized E-Mails', 'true', "If <b>true</b> then the customer's name will be used in the greeting. If <b>false</b> then a generic greeting will be used.", 30, $bool, null],
             'RCS_EMAIL_COPIES_TO' => ['E-Mail Copies to', '', 'If you want copies of emails that are sent to customers by zenX Cart Abandonment, enter the email address here. If empty no copies are sent', 35, null, null],
             'RCS_SHOW_ATTRIBUTES' => ['Show Attributes', 'true', 'Controls display of item attributes.<br /><br />Some sites have attributes for their items.<br /><br />Set this to <b>true</b> if yours does and you want to show them, otherwise set to <b>false</b>.', 40, $bool, null],
             'RCS_CHECK_SESSIONS' => ['Ignore Customers with Sessions', 'false', 'If you want the tool to ignore customers with an active session (ie, probably still shopping) set this to <b>true</b>.<br /><br />Setting this to <b>false</b> will operate in the default manner of ignoring session data &amp; using less resources', 41, $bool, null],
-            'RCS_CHECK_REPEAT' => ['Ignore Repeat Customers', 'false', 'Setting this to true will cause zenX Cart Abandonment to ignore abandoned carts by repeat customers', 45, $bool, null],
+            'RCS_CHECK_REPEAT' => ['Ignore Repeat Customers', 'false', 'Setting this to true will cause zenX Cart Abandonment to ignore carts by repeat customers', 45, $bool, null],
             'RCS_CURCUST_COLOR' => ['Current Customer Color', '0000FF', 'Color for the word/phrase used to notate a current customer<br /><br />A current customer is someone who has purchased items from your store in the past.', 50, null, null],
             'RCS_UNCONTACTED_COLOR' => ['Uncontacted Highlight Color', '80FFFF', 'Row highlight color for uncontacted customers.<br /><br />An uncontacted customer is one that you have <i>not</i> used this tool to send an email to before.', 60, null, null],
             'RCS_CONTACTED_COLOR' => ['Contacted Highlight Color', 'FF9FA2', 'Row highlight color for contacted customers.<br /><br />An contacted customer is one that you <i>have</i> used this tool to send an email to before.', 70, null, null],
-            'RCS_MATCHED_ORDER_COLOR' => ['Matching Order Highlight', '9FFF22', 'Row highlight color for entrees that may have a matching order.<br /><br />An entry will be marked with this color if an order contains one or more of an item in the abandoned cart <b>and</b> matches either the cart\'s customer email address or database ID.', 72, null, null],
+            'RCS_MATCHED_ORDER_COLOR' => ['Matching Order Highlight', '9FFF22', 'Row highlight color for entrees that may have a matching order.<br /><br />An entry will be marked with this color if an order contains one or more of an item in the cart <b>and</b> matches either the cart\'s customer email address or database ID.', 72, null, null],
             'RCS_SKIP_MATCHED_CARTS' => ['Skip Carts w/Matched Orders', 'true', 'To ignore carts with an a matching order set this to <b>true</b>.<br /><br />Setting this to <b>false</b> will cause entries with a matching order to show, along with the matching order\'s status.<br /><br />See documentation for details.', 80, $bool, null],
             'RCS_AUTO_CHECK' => ['Auto pre-check \'safe\' carts to email', 'true', 'To pre-check the checkboxes for entries which are most likely safe to email (ie, not existing customers, not previously emailed, etc.) set this to <b>true</b>.<br /><br />Setting this to <b>false</b> will leave all entries unchecked (you will have to check each entry you want to send an email for).', 82, $bool, null],
-            'RCS_CARTS_MATCH_ALL_DATES' => ['Match orders from any date', 'true', 'If <b>true</b> then any order found with a matching item will be considered a matched order.<br /><br />If <b>false</b> only orders placed after the abandoned cart are considered.', 84, $bool, null],
+            'RCS_CARTS_MATCH_ALL_DATES' => ['Match orders from any date', 'true', 'If <b>true</b> then any order found with a matching item will be considered a matched order.<br /><br />If <b>false</b> only orders placed after the cart are considered.', 84, $bool, null],
             'RCS_PENDING_SALE_STATUS' => ['Lowest Pending sales status', '1', 'The highest Order-Status value that an order can have and still be considered pending. Any value higher than this will be considered by zenX Cart Abandonment as a completed sale.<br /><br />(Assumes order-status values are numerically sequential to match fulfillment processes. zenX Cart Abandonment is only aware of the status-id-number.) See documentation for details.', 85, 'zen_cfg_pull_down_order_statuses(', 'zen_get_order_status_name'],
             'RCS_REPORT_EVEN_STYLE' => ['Report Even Row CSS Style', 'dataTableRow', 'Style for even rows in results report. Typical options are <i>dataTableRow</i> and <i>attributes-even</i>.', 90, null, null],
             'RCS_REPORT_ODD_STYLE' => ['Report Odd Row CSS Style', '', 'Style for odd rows in results report. Typical options are blank (ie, no entry) and <i>attributes-odd</i>.', 92, null, null],
@@ -339,6 +339,16 @@ class ScriptedInstaller extends ScriptedInstallBase
         if (!$check->EOF) {
             $db->Execute("DELETE FROM `" . $versionsTable . "` WHERE unique_key IN ('JnsAbandonedCart','JnsRecoverCartSales')");
         }
+
+        // v1.0.13 rename sweep: stored settings descriptions still
+        // carrying the predecessor name now read zenX Cart Abandonment.
+        $db->Execute("UPDATE " . TABLE_CONFIGURATION
+            . " SET configuration_description = REPLACE(configuration_description, 'zenX Abandoned Cart', 'zenX Cart Abandonment')"
+            . " WHERE configuration_description LIKE '%zenX Abandoned Cart%'");
+        $db->Execute("UPDATE " . TABLE_CONFIGURATION
+            . " SET configuration_description = REPLACE(REPLACE(REPLACE(configuration_description,"
+            . " 'abandoned carts', 'carts'), 'abandoned cart', 'cart'), 'recover cart sales', 'zenX Cart Abandonment')"
+            . " WHERE configuration_key LIKE 'RCS_%'");
 
         parent::executeInstall();
         return true;
